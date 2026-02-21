@@ -513,8 +513,24 @@ def main():
         actions = []
         roll_info = []
         for inv in pipeline.investigators:
-            act = input(f"Action for {inv.get_name()} (type 'exit' to leave, press enter to 'wait'): ").strip()
-            actions.append(act or "wait")
+            # Get action input and pass through safety checker
+            while True:
+                act = input(f"Action for {inv.get_name()} (type 'exit' to leave, press enter to 'wait'): ").strip()
+                act = act or "wait"
+                
+                # Build base player dict for safety context
+                base_player = investigator_to_dict(inv, roll_information=None)
+                allowed, final_action = pipeline._safety_check_action(act, base_player)
+                
+                if not allowed:
+                    print(f"  [Safety Check] That action is not allowed. Please try another action.")
+                    continue
+                if final_action and final_action != act:
+                    print(f"  [Safety Check] Your action was modified to: {final_action}")
+                    act = final_action
+                break
+            
+            actions.append(act)
             roll_info.append({"last_roll": "Luck Roll", "result": "static", "value": inv.get_luck(), "difficulty": "n/a"})
 
         # If every player chose to exit, terminate the loop and end the game
