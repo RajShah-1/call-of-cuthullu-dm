@@ -1,0 +1,326 @@
+{
+  "nodes": [
+    {
+      "id": "adrift_in_lifeboat",
+      "world_state": "The SS Essex County has sunk. Investigators are in a rowboat approaching Beacon Island. Storm is brewing. Lighthouse is dark.",
+      "player_location": "Rowboat at sea",
+      "available_clues": [],
+      "possible_events": [
+        "environmental_hazard_wreckage"
+      ],
+      "is_terminal": false
+    },
+    {
+      "id": "investigating_wreckage",
+      "world_state": "Investigators have encountered twisted metal wreckage near the island. Storm conditions worsening.",
+      "player_location": "Near sandbank / Wreckage",
+      "available_clues": [
+        "unmarked_vessel_origins",
+        "lack_of_deterioration_on_metal"
+      ],
+      "possible_events": [
+        "boat_damage_event"
+      ],
+      "is_terminal": false
+    },
+    {
+      "id": "north_pier_arrival",
+      "world_state": "Investigators have landed on the northern shore. A path leads to the cottage. Electric generator is audible.",
+      "player_location": "North Pier",
+      "available_clues": [
+        "duck_like_footprints",
+        "human_boot_prints"
+      ],
+      "possible_events": [
+        "building_tension_rustling"
+      ],
+      "is_terminal": false
+    },
+    {
+      "id": "the_thicket",
+      "world_state": "Investigators have followed tracks into the woods. Discovery of a body. Environmental tension is high.",
+      "player_location": "The Thicket",
+      "available_clues": [
+        "mangled_body_michael_turner",
+        "bureau_investigation_badge",
+        "six_bullet_revolver",
+        "poisonous_needles"
+      ],
+      "possible_events": [
+        "sanity_check_turner_corpse"
+      ],
+      "is_terminal": false
+    },
+    {
+      "id": "south_pier",
+      "world_state": "Investigators have reached the southern end of the island. A yellow rowboat is docked here. Mainland lights visible.",
+      "player_location": "South Pier",
+      "available_clues": [
+        "yellow_rowboat_discovery",
+        "mainland_hybrid_lantern_signal"
+      ],
+      "possible_events": [
+        "discovery_of_escape_path"
+      ],
+      "is_terminal": false
+    },
+    {
+      "id": "cottage_hallway",
+      "world_state": "Inside the lighthouse cottage. Hallway is dark unless lit. Blood spatters lead toward stairs.",
+      "player_location": "Cottage Hallway",
+      "available_clues": [
+        "hallway_floor_bullets",
+        "golden_innsmouth_coins"
+      ],
+      "possible_events": [
+        "sanity_check_blood_spatter"
+      ],
+      "is_terminal": false
+    },
+    {
+      "id": "cottage_study",
+      "world_state": "Inside the study. Warm coffee suggests recent occupancy. Artistic materials and correspondence scattered.",
+      "player_location": "Cottage Study",
+      "available_clues": [
+        "window_creature_watercolor",
+        "silhouette_man_watercolor",
+        "coin_appraisal_invoices",
+        "miss_anna_tilton_letter",
+        "cassidy_journal"
+      ],
+      "possible_events": [
+        "sanity_check_creature_painting",
+        "failed_str_check_drawer_damage"
+      ],
+      "is_terminal": false
+    },
+    {
+      "id": "cottage_bunkroom",
+      "world_state": "Sleeping quarters. Three beds. Personal effects of keepers present.",
+      "player_location": "Cottage Bunkroom",
+      "available_clues": [
+        "turner_notebook_hidden",
+        "loose_bullets",
+        "extra_gold_coin"
+      ],
+      "possible_events": [],
+      "is_terminal": false
+    },
+    {
+      "id": "lighthouse_service_room",
+      "world_state": "Lighthouse mechanism room. Generator is running but radio is broken. Maintenance logs found.",
+      "player_location": "Lighthouse Service Room",
+      "available_clues": [
+        "maintenance_log_failure_feb_12",
+        "radio_set_disrepair"
+      ],
+      "possible_events": [
+        "radio_repair_success",
+        "radio_failure_permanent"
+      ],
+      "is_terminal": false
+    },
+    {
+      "id": "lighthouse_lamp_room",
+      "world_state": "Top of the lighthouse. Bloody scene with multiple corpses. Windows broken. Beacon lens destroyed.",
+      "player_location": "Lighthouse Lamp Room",
+      "available_clues": [
+        "george_cassidy_corpse",
+        "deep_one_hybrid_corpse",
+        "youngling_corpses",
+        "purse_of_gold_coins",
+        "bullet_hole_in_lens"
+      ],
+      "possible_events": [
+        "sanity_check_lamp_room_tableau"
+      ],
+      "is_terminal": false
+    },
+    {
+      "id": "amphibious_assault_triggered",
+      "world_state": "The remaining younglings have detected the investigators and are launching a coordinated attack. Creatures are hostile.",
+      "player_location": "Island / Cottage",
+      "available_clues": [
+        "youngling_combat_stats",
+        "armor_vulnerability_discovery"
+      ],
+      "possible_events": [
+        "combat_encounter_younglings",
+        "chase_sequence_to_cottage"
+      ],
+      "is_terminal": false
+    },
+    {
+      "id": "under_siege",
+      "world_state": "Investigators are barricaded inside the cottage/lighthouse. Younglings are breaking in. Generator might fail due to rain.",
+      "player_location": "Cottage / Lighthouse Interior",
+      "available_clues": [],
+      "possible_events": [
+        "generator_failure_event",
+        "melee_combat_interior"
+      ],
+      "is_terminal": false
+    },
+    {
+      "id": "terminal_death",
+      "world_state": "The investigators have succumbed to the younglings or drowned. No survivors to tell the tale.",
+      "player_location": "Beacon Island",
+      "available_clues": [],
+      "possible_events": [],
+      "is_terminal": true
+    },
+    {
+      "id": "terminal_escaped_boat",
+      "world_state": "Investigators escaped via the yellow rowboat. They may have the gold, but the horror of the island remains. Possible encounter with mainland hybrid.",
+      "player_location": "At sea / Mainland",
+      "available_clues": [],
+      "possible_events": [],
+      "is_terminal": true
+    },
+    {
+      "id": "terminal_rescued_coastguard",
+      "world_state": "Coastguard arrived after radio call. Investigators are taken for questioning. Bureau of Investigation enforces secrecy.",
+      "player_location": "Coastguard Vessel",
+      "available_clues": [],
+      "possible_events": [],
+      "is_terminal": true
+    },
+    {
+      "id": "terminal_survived_night",
+      "world_state": "Investigators killed the attackers or survived until dawn. The younglings retreated. Investigators possess Cassidy's gold.",
+      "player_location": "Beacon Island",
+      "available_clues": [],
+      "possible_events": [],
+      "is_terminal": true
+    }
+  ],
+  "edges": [
+    {
+      "source": "adrift_in_lifeboat",
+      "target": "investigating_wreckage",
+      "action": "successful_know_and_spot_hidden_rolls",
+      "probabilistic": true
+    },
+    {
+      "source": "adrift_in_lifeboat",
+      "target": "north_pier_arrival",
+      "action": "successful_pilot_boat_roll",
+      "probabilistic": true
+    },
+    {
+      "source": "investigating_wreckage",
+      "target": "north_pier_arrival",
+      "action": "navigate_to_shore",
+      "probabilistic": false
+    },
+    {
+      "source": "north_pier_arrival",
+      "target": "the_thicket",
+      "action": "successful_track_roll_on_footprints",
+      "probabilistic": true
+    },
+    {
+      "source": "the_thicket",
+      "target": "south_pier",
+      "action": "follow_path_to_southern_shore",
+      "probabilistic": false
+    },
+    {
+      "source": "north_pier_arrival",
+      "target": "cottage_hallway",
+      "action": "enter_front_door",
+      "probabilistic": false
+    },
+    {
+      "source": "cottage_hallway",
+      "target": "cottage_study",
+      "action": "enter_study",
+      "probabilistic": false
+    },
+    {
+      "source": "cottage_hallway",
+      "target": "cottage_bunkroom",
+      "action": "enter_bunkroom",
+      "probabilistic": false
+    },
+    {
+      "source": "cottage_hallway",
+      "target": "lighthouse_service_room",
+      "action": "climb_stairs",
+      "probabilistic": false
+    },
+    {
+      "source": "lighthouse_service_room",
+      "target": "lighthouse_lamp_room",
+      "action": "ascend_through_trapdoor",
+      "probabilistic": false
+    },
+    {
+      "source": "lighthouse_service_room",
+      "target": "amphibious_assault_triggered",
+      "action": "exploration_timer_expires",
+      "probabilistic": false
+    },
+    {
+      "source": "the_thicket",
+      "target": "amphibious_assault_triggered",
+      "action": "detect_movement_in_woods",
+      "probabilistic": true
+    },
+    {
+      "source": "amphibious_assault_triggered",
+      "target": "under_siege",
+      "action": "flee_to_cottage",
+      "probabilistic": true
+    },
+    {
+      "source": "amphibious_assault_triggered",
+      "target": "terminal_death",
+      "action": "investigators_defeated_in_combat",
+      "probabilistic": true
+    },
+    {
+      "source": "under_siege",
+      "target": "terminal_death",
+      "action": "barricades_fail_and_combat_loss",
+      "probabilistic": true
+    },
+    {
+      "source": "under_siege",
+      "target": "terminal_survived_night",
+      "action": "all_younglings_killed_or_dawn_breaks",
+      "probabilistic": true
+    },
+    {
+      "source": "lighthouse_service_room",
+      "target": "terminal_rescued_coastguard",
+      "action": "successful_radio_repair_and_call",
+      "conditions": "electrical_repair_success",
+      "probabilistic": true
+    },
+    {
+      "source": "south_pier",
+      "target": "terminal_escaped_boat",
+      "action": "use_yellow_rowboat_to_leave",
+      "probabilistic": false
+    },
+    {
+      "source": "cottage_study",
+      "target": "cottage_hallway",
+      "action": "return_to_hallway",
+      "probabilistic": false
+    },
+    {
+      "source": "cottage_bunkroom",
+      "target": "cottage_hallway",
+      "action": "return_to_hallway",
+      "probabilistic": false
+    },
+    {
+      "source": "lighthouse_lamp_room",
+      "target": "amphibious_assault_triggered",
+      "action": "descend_into_ambush",
+      "probabilistic": false
+    }
+  ]
+}
