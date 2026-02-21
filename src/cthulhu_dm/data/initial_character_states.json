@@ -9,6 +9,7 @@
       "magic_points": "11",
       "damage_bonus": "none",
       "build": "0",
+      "Luck": "To be rolled by player",
       "characteristics": {
         "STR": { "regular": "65", "hard": "32", "critical_extreme": "13" },
         "DEX": { "regular": "75", "hard": "37", "critical_extreme": "15" },
@@ -75,6 +76,7 @@
       "magic_points": "12",
       "damage_bonus": "+1D4",
       "build": "+1",
+      "Luck": "To be rolled by player",
       "characteristics": {
         "STR": { "regular": "60", "hard": "30", "critical_extreme": "12" },
         "DEX": { "regular": "45", "hard": "22", "critical_extreme": "9" },
@@ -126,6 +128,7 @@
       "magic_points": "13",
       "damage_bonus": "+1D4",
       "build": "+1",
+      "Luck": "To be rolled by player",
       "characteristics": {
         "STR": { "regular": "85", "hard": "42", "critical_extreme": "17" },
         "DEX": { "regular": "75", "hard": "37", "critical_extreme": "15" },
@@ -202,6 +205,7 @@
       "magic_points": "12",
       "damage_bonus": "none",
       "build": "0",
+      "Luck": "To be rolled by player",
       "characteristics": {
         "STR": { "regular": "45", "hard": "22", "critical_extreme": "9" },
         "DEX": { "regular": "45", "hard": "22", "critical_extreme": "9" },
