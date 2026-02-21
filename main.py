@@ -43,20 +43,20 @@ def main() -> None:
     if context and context.character_state:
         loc = context.character_state.get("location", "?")
         print(f"  Investigator at state: {loc}\n")
-    # for user_input in SAMPLES:
-    #     try:
-    #         result = controller.check_player_input(user_input, context=context)
-    #         verdict = result.verdict.value
-    #         detail = ""
-    #         if result.reason:
-    #             detail = f" — {result.reason}"
-    #         elif result.final_input:
-    #             detail = f' → "{result.final_input}"'
-    #         print(f'  {verdict}: "{user_input}"{detail}')
-    #     except SafetyError as e:
-    #         print(f'  ERROR: "{user_input}" — {e}')
-    #         break
-    # print("-" * 40)
+    for user_input in SAMPLES:
+        try:
+            result = controller.check_player_input(user_input, context=context)
+            verdict = result.verdict.value
+            detail = ""
+            if result.reason:
+                detail = f" — {result.reason}"
+            elif result.final_input:
+                detail = f' → "{result.final_input}"'
+            print(f'  {verdict}: "{user_input}"{detail}')
+        except SafetyError as e:
+            print(f'  ERROR: "{user_input}" — {e}')
+            break
+    print("-" * 40)
 
     # Roll module example: decide whether to roll and which die
     ROLL_SAMPLES = [
