@@ -110,6 +110,8 @@ Generate a next scenario for EACH player character that:
 6. Maintains appropriate tension and mood for the game
 7. Provides opportunities for investigation, roleplay, and meaningful choices
 8. Is valid according to the game rulebook
+9. If the game is going to end based on the current state and player conditions, generate an appropriate ending scenario that provides closure to the story.
+10. If the game is being too easy or too hard based on the current tension and player conditions, adjust the difficulty of the next scenario accordingly (e.g., introduce a new threat if tension is low, or provide a helpful clue if tension is high).
 - Any clues, NPCs, or environmental elements that become relevant based on the player's role, skills and rolls. Do not give any information about the game world that is not relevant to the player's role, skills and rolls.
 - How this scenario connects to the state-action graph
 
