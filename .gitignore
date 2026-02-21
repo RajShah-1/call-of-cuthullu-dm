@@ -1,3 +1,7 @@
+# Game artifacts
+src/cthulhu_dm/dungeon_master/game_state.json
+tmp/
+
 # Environment and secrets
 .env
 .venv

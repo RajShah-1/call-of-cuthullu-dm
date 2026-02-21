@@ -36,6 +36,20 @@ class RollResult:
             out += " — success" if self.success else " — failure"
         return out
 
+    def to_json(self) -> dict[str, Any]:
+        """Return a JSON-serializable dict representing this result."""
+        return {
+            "performed": self.performed,
+            "dice": self.dice,
+            "value": self.value,
+            "target": self.target,
+            "success": self.success,
+            "skill_or_stat": self.skill_or_stat,
+            "success_level": self.success_level,
+            "is_critical": self.is_critical,
+            "is_fumble": self.is_fumble,
+        }
+
 
 def _parse_dice_sides(dice: str) -> int:
     """Return number of sides from 'd100' or 'd6'."""

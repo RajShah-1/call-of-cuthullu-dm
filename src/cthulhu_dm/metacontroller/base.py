@@ -31,7 +31,7 @@ class MetaController(ABC):
     ) -> None:
         self.safety = safety or SafetyModule(config_path=config_path)
 
-    def check_player_input(self, user_input: str, context: ControllerContext | None = None) -> SafetyResult:
+    def check_player_input(self, user_input: str, context: ControllerContext | None = None, game_history = None) -> SafetyResult:
         """
         Run safety (and future) checks on player input before it reaches the narrative engine.
         Returns a result indicating whether the input is allowed and why not if rejected.

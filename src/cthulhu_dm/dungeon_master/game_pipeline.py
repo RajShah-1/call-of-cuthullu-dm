@@ -391,6 +391,7 @@ class GamePipeline:
             actions_per_player=actions_per_player,
             roll_information_per_player=roll_information_per_player,
         )
+        print(game_data)
         output = self.dungeon_master.process_game_turn(game_data)
 
         # Save input and output JSONs to the dungeon_master folder
@@ -743,6 +744,7 @@ def main():
     while True:
         actions: List[str] = []
         roll_info: List[Dict[str, Any]] = []
+        user_roll = None
 
         for inv in pipeline.investigators:
             name = inv.get_name()
@@ -754,6 +756,7 @@ def main():
                 if roll_decision.should_roll:
                     roll_result = perform_roll(roll_decision)
                     print("Roll result: ", roll_result)
+                    user_roll = roll_result
             else:
                 while True:
                     act = input(
@@ -776,12 +779,7 @@ def main():
 
             print(f"  Accepted: {name} — {act!r}")
             actions.append(act)
-            roll_info.append({
-                "last_roll": "Luck Roll",
-                "result": "static",
-                "value": inv.get_luck(),
-                "difficulty": "n/a",
-            })
+            roll_info.append(roll_result.to_json())
 
         if all(a.lower() == "exit" for a in actions):
             print("All players exited. Ending game.")
