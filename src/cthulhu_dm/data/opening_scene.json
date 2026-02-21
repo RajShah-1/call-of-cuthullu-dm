@@ -1,0 +1,26 @@
+{
+  "scene": "It is Monday, April 12th, 1926. The time is roughly 8:15 pm. You are all traveling aboard the SS Essex County, a mixed passenger and cargo vessel bound for Rockport, Massachusetts. The night is pitch black, it is the night of the new moon, and the air is heavy with a brewing storm.\n\nFor the last stretch of your journey, the Beacon Island lighthouse off the shore of Folly Point has been your only guide. However, about 15 minutes ago, its comforting light abruptly ceased to shine over the region's dangerous, rocky waters.\n\nBlind in the dark, the SS Essex County has foundered on the hidden rocks, taking on considerable damage to its hull. The ship is actively sinking. Amidst the chaos, the panicked crew hurries you toward one of the ship's small rowboats to use as a lifeboat. As they load you in, they yell over the wind that your best bet is to aim for Beacon Island; with the storm rolling in, they doubt you will make it to the mainland. They assure you that you should have just enough time to reach the island before the weather truly hits.\n\nWithout another word, the crew shoves your small boat off into the dark, churning waters. The wind is picking up, and the ocean is growing rough. Now, you find yourselves adrift in the gloom, with nothing to guide you but a small, steady light shining at the base of the lighthouse's towering silhouette in the distance.",
+
+  "characters": [
+    {
+      "id": "antiques_dealer",
+      "title": "The Antiques Dealer",
+      "description": "A former criminal who turned their life around after a close call with the law, the Antiques Dealer is traveling to check on an old smuggling partner, George Cassidy, who recently sent them a suspicious letter. They are fiercely loyal to their friends but remain highly cautious and suspicious, terrified of anyone uncovering their shady past. Their high Appraise and Spot Hidden skills make them excellent at uncovering physical clues, while their hidden criminal background gives the player plenty of secrets to play with at the table."
+    },
+    {
+      "id": "bureau_agent",
+      "title": "The Bureau Agent",
+      "description": "A twitchy and watchful government agent, they are currently assigned to investigate illegal shipping routes on the east coast. They are heading to Rockport to meet an undercover colleague, Warren Thomas, who is stationed at the Beacon Island lighthouse. With strong combat skills like Firearms and Brawl, they act as the muscle of the group, but their growing paranoia and dread regarding this assignment offer a lot of great dramatic tension for the story."
+    },
+    {
+      "id": "marine_biologist",
+      "title": "The Marine Biologist",
+      "description": "A charming and determined researcher, the Marine Biologist is traveling to finish a paper on Rockport's marine environment for Boston University. They are desperate to prove they are more than just a pretty face and harbor a secret hope of discovering a new species to name after themselves. Their deep knowledge of Science (Biology and Zoology) will be absolutely crucial for understanding the horrifying anatomy of the creatures they are about to encounter."
+    },
+    {
+      "id": "artist",
+      "title": "The Artist",
+      "description": "A flamboyant and slightly eccentric traveler, the Artist is touring the Eastern Seaboard in search of dark and moody inspiration for their paintings. Though wealthy and a bit of a gadabout in their youth, they have found their true calling, and despite their eccentricities, they are nobody's fool. Their high Art/Craft and Spot Hidden abilities will help the group notice the subtle, disturbing visual details hidden around the island that others might miss."
+    }
+  ]
+}
