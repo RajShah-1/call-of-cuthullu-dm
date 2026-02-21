@@ -31,12 +31,17 @@ class MetaController(ABC):
     ) -> None:
         self.safety = safety or SafetyModule(config_path=config_path)
 
-    def check_player_input(self, user_input: str, context: ControllerContext | None = None, game_history = None) -> SafetyResult:
+    def check_player_input(self, user_input: str, context: ControllerContext | None = None, game_history: list[dict[str, Any]] | None = None) -> SafetyResult:
         """
         Run safety (and future) checks on player input before it reaches the narrative engine.
         Returns a result indicating whether the input is allowed and why not if rejected.
+        
+        Args:
+            user_input: The player's action input
+            context: Current game context
+            game_history: Optional list of previous game state nodes for consistency checks
         """
-        return self.safety.check(user_input, context)
+        return self.safety.check(user_input, context, game_history=game_history)
 
     # Future hooks for tension, pacing, difficulty (stub for backbone)
     def get_tension_level(self, context: ControllerContext) -> float:

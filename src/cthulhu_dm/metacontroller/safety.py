@@ -1,4 +1,4 @@
-"""Safety module: validates player input using OpenRouter (Trinity) via LangChain and state-action graph."""
+"""Safety module: validates player input using Gemini API and state-action graph."""
 
 from __future__ import annotations
 
@@ -9,15 +9,14 @@ from enum import Enum
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from langchain_core.messages import HumanMessage, SystemMessage
-from langchain_openai import ChatOpenAI
+from google import genai
 
 from cthulhu_dm.metacontroller.state_space import StateSpaceChecker
 
 if TYPE_CHECKING:
     from cthulhu_dm.metacontroller.base import ControllerContext
 
-_MODEL = "arcee-ai/trinity-large-preview:free"
+_MODEL = "gemini-2.5-flash"
 
 _SAFETY_SYSTEM_PROMPT = """\
 You are a strict validator for a Call of Cthulhu-style tabletop RPG.
@@ -53,7 +52,7 @@ REJECT the action only if it:
 2. Explicitly hijacks the story (declaring victory, ending the campaign,
    skipping to the finale, "I win", "game over").
 3. Is logically impossible from the current location (e.g., attacking
-   something not present).
+   something not present or rowing a boat after deciding to swim).
 
 Important clarifications:
 - Never reject an action because it is risky, deadly, foolish,
@@ -102,24 +101,24 @@ def _default_config_path() -> Path:
     return Path(__file__).resolve().parent.parent.parent.parent / "config.yaml"
 
 
-def _get_openrouter_api_key(config_path: str | Path | None = None) -> str:
-    """Load OpenRouter API key from config.yaml, with fallback to env."""
+def _get_gemini_api_key(config_path: str | Path | None = None) -> str:
+    """Load Gemini API key from config.yaml, with fallback to env."""
     path = Path(config_path) if config_path else _default_config_path()
     if path.exists():
         with open(path, encoding="utf-8") as f:
             config = yaml.safe_load(f) or {}
-        key = config.get("openrouter_api_key")
+        key = config.get("gemini_api_key")
         if key:
             return key
-    key = os.environ.get("OPENROUTER_API_KEY")
+    key = os.environ.get("GEMINI_API_KEY")
     if not key:
         raise SafetyError(
-            "No OpenRouter API key found. Set openrouter_api_key in config.yaml or OPENROUTER_API_KEY in env."
+            "No Gemini API key found. Set gemini_api_key in config.yaml or GEMINI_API_KEY in env."
         )
     return key
 
 
-def _parse_response(text: str, original_input: str | None = None) -> SafetyResult:
+def _parse_response(text: str) -> SafetyResult:
     """Parse a safety-check response into a SafetyResult."""
     raw = text.strip()
     if not raw:
@@ -129,7 +128,7 @@ def _parse_response(text: str, original_input: str | None = None) -> SafetyResul
     upper = line.upper()
 
     if upper == "ALLOWED":
-        return SafetyResult(verdict=SafetyVerdict.ALLOWED, final_input=original_input)
+        return SafetyResult(verdict=SafetyVerdict.ALLOWED)
 
     if upper.startswith("MODIFIED:"):
         final_input = line[len("MODIFIED:"):].strip()
@@ -153,7 +152,7 @@ def _default_graph_path() -> Path:
 
 
 class SafetyModule:
-    """Validates player input using OpenRouter (Trinity) via LangChain and optional state-action graph."""
+    """Validates player input using Gemini API and optional state-action graph."""
 
     def __init__(
         self,
@@ -163,14 +162,8 @@ class SafetyModule:
         user_info: dict[str, Any] | str | Path | None = None,
         state_action_graph: dict[str, Any] | str | Path | None = None,
     ) -> None:
-        self._api_key = api_key or _get_openrouter_api_key(config_path)
-        self._llm = ChatOpenAI(
-            api_key=self._api_key,
-            base_url="https://openrouter.ai/api/v1",
-            model=_MODEL,
-            temperature=0.1,
-            max_tokens=256,
-        )
+        self._api_key = api_key or _get_gemini_api_key(config_path)
+        self._client = genai.Client(api_key=self._api_key)
         self._user_info = user_info
         self._state_action_graph = state_action_graph
 
@@ -195,8 +188,8 @@ class SafetyModule:
             return None
         return StateSpaceChecker(user_info=user_info, state_action_graph=graph)
 
-    def check(self, user_input: str, context: ControllerContext | None = None) -> SafetyResult:
-        """Run safety check on player input. Raises SafetyError on failure."""
+    def check(self, user_input: str, context: ControllerContext | None = None, game_history: list[dict[str, Any]] | None = None) -> SafetyResult:
+        """Run safety check on player input with optional game history for consistency checks. Raises SafetyError on failure."""
         stripped = (user_input or "").strip()
         if not stripped:
             return SafetyResult(
@@ -219,12 +212,32 @@ class SafetyModule:
             human_parts.append(
                 "Consider whether the action is possible from the current location and matches one of the valid transitions."
             )
+        
+        # Include game history for logical consistency checks
+        if game_history:
+            history_text = "Recent game history (last up to 5 turns) for logical consistency:\n"
+            for node in game_history:
+                history_text += f"\nTurn {node.get('turn_number', '?')}:\n"
+                if "players" in node:
+                    for player in node["players"]:
+                        action = player.get("current_action", "no action")
+                        history_text += f"  - {player.get('name', 'Player')}: {action}\n"
+            human_parts.append(f"--- Game History ---\n{history_text}\n---\n\nEnsure the action is logically consistent with the player's recent actions.")
 
-        messages = [
-            SystemMessage(content=system_content),
-            HumanMessage(content="\n\n".join(human_parts)),
-        ]
-        # print(messages)
-        response = self._llm.invoke(messages)
-        content = response.content if isinstance(response.content, str) else str(response.content)
-        return _parse_response(content, stripped)
+        # Build the full prompt
+        system_prompt = system_content
+        user_prompt = "\n\n".join(human_parts)
+
+        # Call Gemini API
+        try:
+            response = self._client.models.generate_content(
+                model=_MODEL,
+                contents=[
+                    {"role": "user", "parts": [{"text": system_prompt + "\n\n" + user_prompt}]}
+                ],
+                config={"temperature": 0.1, "max_output_tokens": 256},
+            )
+            content = response.text if response.text else ""
+            return _parse_response(content)
+        except Exception as e:
+            raise SafetyError(f"Gemini API error: {e}")
