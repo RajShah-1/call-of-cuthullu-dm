@@ -119,7 +119,7 @@ def _get_openrouter_api_key(config_path: str | Path | None = None) -> str:
     return key
 
 
-def _parse_response(text: str) -> SafetyResult:
+def _parse_response(text: str, original_input: str | None = None) -> SafetyResult:
     """Parse a safety-check response into a SafetyResult."""
     raw = text.strip()
     if not raw:
@@ -129,7 +129,7 @@ def _parse_response(text: str) -> SafetyResult:
     upper = line.upper()
 
     if upper == "ALLOWED":
-        return SafetyResult(verdict=SafetyVerdict.ALLOWED)
+        return SafetyResult(verdict=SafetyVerdict.ALLOWED, final_input=original_input)
 
     if upper.startswith("MODIFIED:"):
         final_input = line[len("MODIFIED:"):].strip()
@@ -227,4 +227,4 @@ class SafetyModule:
         # print(messages)
         response = self._llm.invoke(messages)
         content = response.content if isinstance(response.content, str) else str(response.content)
-        return _parse_response(content)
+        return _parse_response(content, stripped)
