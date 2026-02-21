@@ -1,0 +1,84 @@
+{
+  "skill_requirements": [
+    {
+      "node_id": "adrift_in_lifeboat",
+      "dimension": 100,
+      "skills": ["Spot Hidden"]
+    },
+    {
+      "node_id": "adrift_in_lifeboat",
+      "dimension": 100,
+      "skills": ["Pilot (Boat)"]
+    },
+    {
+      "node_id": "north_pier_arrival",
+      "dimension": 100,
+      "skills": ["Spot Hidden", "Natural World", "Science (Biology)", "Science (Zoology)"]
+    },
+    {
+      "node_id": "the_thicket",
+      "dimension": 100,
+      "skills": ["Track"]
+    },
+    {
+      "node_id": "the_thicket",
+      "dimension": 100,
+      "skills": ["First Aid"]
+    },
+    {
+      "node_id": "south_pier",
+      "dimension": 100,
+      "skills": ["Spot Hidden"]
+    },
+    {
+      "node_id": "cottage_hallway",
+      "dimension": 100,
+      "skills": ["Spot Hidden"]
+    },
+    {
+      "node_id": "cottage_hallway",
+      "dimension": 100,
+      "skills": ["Appraise", "Occult", "Natural World"]
+    },
+    {
+      "node_id": "cottage_study",
+      "dimension": 100,
+      "skills": ["Art/Craft (Painting)", "Art/Craft (Sketching)"]
+    },
+    {
+      "node_id": "cottage_study",
+      "dimension": 100,
+      "skills": ["Library Use"]
+    },
+    {
+      "node_id": "cottage_study",
+      "dimension": 100,
+      "skills": ["Mech. Repair"]
+    },
+    {
+      "node_id": "cottage_bunkroom",
+      "dimension": 100,
+      "skills": ["Spot Hidden"]
+    },
+    {
+      "node_id": "lighthouse_service_room",
+      "dimension": 100,
+      "skills": ["Elec Repair"]
+    },
+    {
+      "node_id": "lighthouse_service_room",
+      "dimension": 100,
+      "skills": ["Mech. Repair", "Elec Repair"]
+    },
+    {
+      "node_id": "lighthouse_lamp_room",
+      "dimension": 100,
+      "skills": ["Natural World", "Science (Biology)", "Science (Zoology)"]
+    },
+    {
+      "node_id": "amphibious_assault_triggered",
+      "dimension": 100,
+      "skills": ["Fighting (Brawl)", "Dodge"]
+    }
+  ]
+}
