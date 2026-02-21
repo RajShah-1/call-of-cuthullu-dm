@@ -13,6 +13,7 @@ class ControllerContext:
 
     scene_description: str = ""
     character_state: dict[str, Any] | None = None
+    state_action_graph: dict[str, Any] | None = None
     tension_level: float = 0.5
     # Extensible: add pacing, location, inventory, etc.
 
