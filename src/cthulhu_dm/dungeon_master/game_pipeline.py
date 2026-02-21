@@ -1,14 +1,17 @@
 """
-Integrated game pipeline: character_state + state_action_graph + safety + RAG dungeon master.
+Integrated game pipeline: character_state + state_action_graph + safety + RAG dungeon master
++ voice input (Deepgram STT) + narration (TTS).
 
 Pipeline flow:
 1. Load investigators from initial_character_states.json
 2. Load state-action graph from state_action_graph.json (or create from input.pdf)
 3. Track game state: current node, tension, mood, visited nodes
-4. On each turn: user provides actions per player -> safety check -> append to player JSON
-5. Call RAG dungeon master to generate scenarios
-6. Optionally apply state transitions based on player choices
+4. On each turn: collect player actions (voice or text) -> safety check -> roll check -> DM -> narrate
+5. Optionally apply state transitions based on player choices
 """
+from __future__ import annotations
+
+import copy
 import json
 import sys
 from pathlib import Path
@@ -16,7 +19,6 @@ from typing import Dict, List, Optional, Any
 from threading import Thread, Lock
 import yaml
 
-# Add src to Python path for direct script execution
 _src_dir = Path(__file__).resolve().parent.parent.parent
 if str(_src_dir) not in sys.path:
     sys.path.insert(0, str(_src_dir))
@@ -25,10 +27,12 @@ from cthulhu_dm.toolkit.character_state import InvestigatorFactory, investigator
 from cthulhu_dm.toolkit.ambient_media import AmbientMediaController
 import copy
 from cthulhu_dm.metacontroller.roll import perform_roll, RollResult
-from cthulhu_dm.metacontroller.roll_check import RollDecision
-from cthulhu_dm.metacontroller import ControllerContext, MetaController, SafetyError
+from cthulhu_dm.metacontroller.roll_check import RollDecision, RollModule
+from cthulhu_dm.metacontroller import ControllerContext, MetaController, SafetyError, SafetyModule
 from cthulhu_dm.dungeon_master.dungeon_master import DungeonMaster
 from cthulhu_dm.dungeon_master import validator as dm_validator
+from cthulhu_dm.voice_input import collect_single_player_action
+from cthulhu_dm.narration import speak_dm_output
 
 try:
     from cthulhu_dm.data.scripts.create_state_action_graph import (
@@ -96,6 +100,10 @@ class GamePipeline:
         self.meta_controller: Optional[MetaController] = None
         self.media_controller: Optional[AmbientMediaController] = None
         self._media_lock = Lock()
+        
+        # Game state tracking: maintains a sequential list of game state nodes
+        self.game_state_nodes: List[Dict[str, Any]] = []
+        self.game_state_node_counter: int = 0  # Increments to create unique node IDs
 
         self._load_graph()
         self._load_investigators()
@@ -144,6 +152,14 @@ class GamePipeline:
     def _init_meta_controller(self) -> None:
         """Initialize meta controller (safety module) for action validation."""
         self.meta_controller = MetaController(config_path=self.config_path)
+        self.safety_module = SafetyModule(
+            config_path=self.config_path,
+            state_action_graph=self.graph,
+        )
+        self.roll_module = RollModule(
+            config_path=self.config_path,
+            state_action_graph=self.graph,
+        )
 
     def _init_media_controller(self) -> None:
         """Initialize media controller for ambient music and handout images."""
@@ -187,17 +203,18 @@ class GamePipeline:
         )
 
     def _safety_check_action(
-        self, user_action: str, player_dict: Dict[str, Any]
+        self, user_action: str, player_dict: Dict[str, Any], previous_game_states: Optional[List[Dict[str, Any]]] = None
     ) -> tuple[bool, Optional[str]]:
         """
         Run safety check on player action. Returns (allowed, final_action).
         final_action is the action to use (original or modified); None if rejected.
+        Passes game history to the LLM for logical consistency checking.
         """
         if not user_action or not (user_action or "").strip():
             return False, None
         try:
             context = self._build_controller_context(player_dict)
-            result = self.meta_controller.check_player_input(user_action.strip(), context=context)
+            result = self.meta_controller.check_player_input(user_action.strip(), context=context, game_history=previous_game_states)
             if result.verdict.value == "REJECTED":
                 return False, None
             # ALLOWED or MODIFIED
@@ -205,6 +222,76 @@ class GamePipeline:
             return True, final
         except SafetyError:
             return False, None
+
+    def get_voice_action_for_player(
+        self,
+        player_name: str,
+        inv: Any,
+    ) -> str:
+        """
+        Collect one player's action via voice input with safety + roll check retry loop.
+
+        Prompts the player via STT, runs the safety module, then the roll module.
+        On rejection or denial the player is re-prompted until a valid action is accepted.
+        Falls back to text input if voice capture returns nothing repeatedly.
+
+        Returns the accepted (safe, roll-allowed) action string.
+        """
+        base_player = investigator_to_dict(inv, roll_information=None)
+        context = self._build_controller_context(base_player)
+        retry = False
+
+        while True:
+            transcript = collect_single_player_action(
+                player_name,
+                display_name=player_name,
+                retry_prompt=retry,
+            ).strip()
+
+            if not transcript:
+                print(f"{player_name}, please say what you want to do.")
+                retry = True
+                continue
+
+            # Safety check
+            try:
+                safety_result = self.safety_module.check(transcript, context=context)
+            except SafetyError as exc:
+                print(f"Safety check failed: {exc}. Try again.")
+                retry = True
+                continue
+
+            if not safety_result.allowed:
+                reason = safety_result.reason or "That action is not allowed."
+                print(f"{player_name}: {reason}")
+                retry = True
+                continue
+
+            safe_action = safety_result.final_input
+
+            # Roll check
+            try:
+                roll_decision = self.roll_module.decide(safe_action, context=context)
+                print("Roll decision: ", roll_decision)
+            except Exception as exc:
+                print(f"Roll check failed: {exc}. Try again.")
+                retry = True
+                continue
+
+            if roll_decision.action_denied:
+                reason = roll_decision.deny_reason or "That action is denied."
+                print(f"{player_name}: {reason}")
+                retry = True
+                continue
+
+            return roll_decision, safe_action
+
+    def narrate(self, dm_output: Dict[str, Any], **tts_kwargs) -> None:
+        """Speak the DM output narrative via TTS (Edge TTS or Deepgram)."""
+        if "scenarios" in dm_output:
+            speak_dm_output(dm_output, **tts_kwargs)
+        else:
+            print("(No 'scenarios' in DM output; skipping narration.)")
 
     def ensure_graph_exists(self) -> None:
         """Create state-action graph from PDF if it does not exist."""
@@ -284,6 +371,7 @@ class GamePipeline:
                 f"({len(self.investigators)} expected, got {len(actions_per_player)})"
             )
         roll_information_per_player = roll_information_per_player or []
+        previous_game_states = self.game_state_nodes[-5:]  # Last 5 nodes for context
         players = []
         for i, inv in enumerate(self.investigators):
             roll_info = (
@@ -294,7 +382,7 @@ class GamePipeline:
             # Build base player dict for safety context
             base_player = investigator_to_dict(inv, roll_information=roll_info)
             allowed, final_action = self._safety_check_action(
-                actions_per_player[i], base_player
+                actions_per_player[i], base_player, previous_game_states=previous_game_states
             )
             current_action = final_action if allowed and final_action else None
             players.append(
@@ -316,6 +404,7 @@ class GamePipeline:
                     "visited_nodes": self.visited_nodes,
                 },
             },
+            "previous_game_states": self.game_state_nodes[-5:],  # Last 5 game state nodes for context
         }
 
     def run_turn(
@@ -417,12 +506,137 @@ class GamePipeline:
                 args=(output,),
                 daemon=True,
             ).start()
+        # Add a game state node capturing this turn's state and DM output
+        self.add_game_state_node(
+            actions_per_player=actions_per_player,
+            roll_information_per_player=roll_information_per_player,
+            dm_output=output,
+        )
+        
+        # Save current game state to disk
+        self.save_game_state_to_json()
 
         return output
 
     def transition_to(self, target_node_id: str) -> None:
         """Transition game state to a new node (e.g. after player choice)."""
         self.set_state(target_node_id)
+
+    def add_game_state_node(
+        self,
+        actions_per_player: List[str],
+        roll_information_per_player: Optional[List[Optional[Dict[str, Any]]]] = None,
+        dm_output: Optional[Dict[str, Any]] = None,
+    ) -> Dict[str, Any]:
+        """
+        Create and append a new game state node capturing the current turn's state.
+        Each node is a snapshot of: players, actions, rolls, location, current_node_id, DM narrative, and unique ID.
+
+        Args:
+            actions_per_player: List of actions taken by each player
+            roll_information_per_player: Optional roll info per player
+            dm_output: Optional DM output (narrative and game state updates)
+
+        Returns:
+            The newly created game state node
+        """
+        node_id = f"state_{self.game_state_node_counter}"
+        self.game_state_node_counter += 1
+        
+        # Build players list from current investigators (without skills and characteristics)
+        # Extract DM narrative if available
+        dm_narrative = ""
+        if dm_output:
+            dm_narrative = dm_output.get("narrative", "")
+        
+        players = []
+        for i, inv in enumerate(self.investigators):
+            roll_info = (
+                roll_information_per_player[i]
+                if roll_information_per_player and i < len(roll_information_per_player)
+                else None
+            )
+            # Build minimal player dict: name, occupation, age, hit_points, sanity, luck, action, roll_info, location, dm_narrative
+            player_dict = {
+                "name": inv.name,
+                "occupation": inv.occupation,
+                "age": inv.age,
+                "hit_points": inv.hit_points,
+                "sanity": inv.sanity,
+                "luck": inv.luck,
+                "player_location": self.current_node_id,  # Each player has their own location
+            }
+            # Include assigned role if present
+            if hasattr(inv, 'assigned_role') and inv.assigned_role:
+                player_dict['assigned_role'] = inv.assigned_role
+            if roll_info:
+                player_dict["roll_information"] = roll_info
+            if i < len(actions_per_player):
+                player_dict["current_action"] = actions_per_player[i]
+            if dm_narrative:
+                player_dict["dm_narrative"] = dm_narrative
+            players.append(player_dict)
+        
+        # Create state node with all relevant information
+        state_node = {
+            "node_id": node_id,
+            "turn_number": self.game_state_node_counter,
+            "state_action_graph_node": self.current_node_id,
+            "players": players,
+            "game_context": {
+                "current_tension": self.current_tension,
+                "current_mood": self.current_mood,
+                "visited_nodes": self.visited_nodes.copy(),
+            },
+        }
+        
+        self.game_state_nodes.append(state_node)
+        return state_node
+
+    def get_game_state_json(self) -> Dict[str, Any]:
+        """Return the complete game state as a JSON-serializable dict."""
+        return {
+            "total_nodes": len(self.game_state_nodes),
+            "nodes": self.game_state_nodes,
+            "metadata": {
+                "current_game_node_id": self.current_node_id,
+                "game_state_node_counter": self.game_state_node_counter,
+            },
+        }
+
+    def save_game_state_to_json(self, output_path: Optional[str] = None) -> str:
+        """
+        Save the game state to a JSON file on disk.
+
+        Args:
+            output_path: If provided, save to this path. Otherwise use a default in dungeon_master folder.
+
+        Returns:
+            Path to the saved file
+        """
+        if not output_path:
+            _save_dir = Path(__file__).resolve().parent
+            output_path = str(_save_dir / "game_state.json")
+        
+        path = Path(output_path)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(self.get_game_state_json(), indent=2), encoding="utf-8")
+        return str(path)
+
+    def load_game_state_from_json(self, input_path: str) -> None:
+        """
+        Load a previously saved game state from JSON file.
+
+        Args:
+            input_path: Path to the game state JSON file
+        """
+        path = Path(input_path)
+        if not path.exists():
+            raise FileNotFoundError(f"Game state file not found: {input_path}")
+        
+        data = json.loads(path.read_text(encoding="utf-8"))
+        self.game_state_nodes = data.get("nodes", [])
+        self.game_state_node_counter = data.get("metadata", {}).get("game_state_node_counter", 0)
 
     def run_full_pipeline(
         self,
@@ -459,7 +673,7 @@ class GamePipeline:
         """Interactive static setup for the start of the game.
 
         Prompts for `num_players` names, lets each player choose a role by integer,
-        and rolls luck for each. This is a static setup (no LLM/API calls).
+        maps role to occupation, and rolls luck for each. This is a static setup (no LLM/API calls).
         """
         if self.media_controller is None:
             self._init_media_controller()
@@ -477,11 +691,15 @@ class GamePipeline:
         except Exception as e:
             raise RuntimeError(f"Could not load opening_scene.json: {e}")
 
-        templates = InvestigatorFactory.get_all()
-        if not templates:
-            raise RuntimeError("No investigator templates available for interactive setup.")
-
-        template = templates[0]
+        # Create mapping from role_id to occupation (expected matching names)
+        # Role IDs from opening_scene.json: antiques_dealer, bureau_agent, marine_biologist, artist
+        role_to_occupation = {
+            "antiques_dealer": "Antiques Dealer",
+            "bureau_agent": "Bureau Agent",
+            "marine_biologist": "Marine Biologist",
+            "artist": "Artist",
+        }
+        
         new_investigators = []
         assigned_roles = set()  # Track which roles have been assigned
         
@@ -512,6 +730,19 @@ class GamePipeline:
                 except ValueError:
                     print(f"  Please enter a valid integer.")
             
+            # Map role_id to occupation and load the appropriate investigator template
+            role_id = chosen_role.get('id')
+            occupation = role_to_occupation.get(role_id)
+            if occupation:
+                try:
+                    template = InvestigatorFactory.get_by_occupation(occupation)
+                except ValueError:
+                    print(f"  Warning: Could not find investigator for occupation '{occupation}'. Using first available.")
+                    template = InvestigatorFactory.get_all()[0]
+            else:
+                print(f"  Warning: No occupation mapping for role '{role_id}'. Using first available.")
+                template = InvestigatorFactory.get_all()[0]
+            
             # Perform an automated luck roll using the metacontroller roll.perform_roll
             decision = RollDecision(should_roll=True, dice="d100")
             rr: RollResult = perform_roll(decision)
@@ -534,7 +765,7 @@ class GamePipeline:
         print("\nInteractive setup complete. Players:")
         for inv in self.investigators:
             role_title = getattr(inv, 'assigned_role', {}).get('title', 'Unassigned') if hasattr(inv, 'assigned_role') and inv.assigned_role else 'Unassigned'
-            print(f" - {inv.name} (Luck: {inv.luck}) as {role_title}")
+            print(f" - {inv.name} ({inv.occupation}) (Luck: {inv.luck}) as {role_title}")
 
         # Display opening scene
         try:
@@ -548,59 +779,78 @@ class GamePipeline:
 
 
 def main():
-    """Example: run pipeline with default data."""
+    """Run the full game loop with voice input and TTS narration.
+
+    Pass --text to fall back to keyboard input instead of speech-to-text.
+    """
+    use_voice = "--text" not in sys.argv
+
     pipeline = GamePipeline(
         config_path=DEFAULT_CONFIG,
         pdf_path=DEFAULT_PDF,
         graph_path=DEFAULT_GRAPH_JSON,
     )
 
-    # Ensure graph exists (create from PDF if missing)
     pipeline.ensure_graph_exists()
-
-    # Interactive initial setup (static: ask for names and luck rolls)
     pipeline.interactive_initial_setup(num_players=4)
 
     pipeline.current_tension = "medium"
     pipeline.current_mood = "tense"
 
-    # Game loop: continue until ALL players enter 'exit' as their action
-    active = True
     while True:
-        actions = []
-        roll_info = []
-        for inv in pipeline.investigators:
-            # Get action input and pass through safety checker
-            while True:
-                act = input(f"Action for {inv.get_name()} (type 'exit' to leave, press enter to 'wait'): ").strip()
-                act = act or "wait"
-                
-                # Build base player dict for safety context
-                base_player = investigator_to_dict(inv, roll_information=None)
-                allowed, final_action = pipeline._safety_check_action(act, base_player)
-                
-                if not allowed:
-                    print(f"  [Safety Check] That action is not allowed. Please try another action.")
-                    continue
-                if final_action and final_action != act:
-                    print(f"  [Safety Check] Your action was modified to: {final_action}")
-                    act = final_action
-                break
-            
-            actions.append(act)
-            roll_info.append({"last_roll": "Luck Roll", "result": "static", "value": inv.get_luck(), "difficulty": "n/a"})
+        actions: List[str] = []
+        roll_info: List[Dict[str, Any]] = []
 
-        # If every player chose to exit, terminate the loop and end the game
+        for inv in pipeline.investigators:
+            name = inv.get_name()
+
+            if use_voice:
+                roll_decision, act = pipeline.get_voice_action_for_player(name, inv)
+                print("Roll decision2: ", roll_decision)
+                print("Action: ", act)
+                if roll_decision.should_roll:
+                    roll_result = perform_roll(roll_decision)
+                    print("Roll result: ", roll_result)
+            else:
+                while True:
+                    act = input(
+                        f"Action for {name} (type 'exit' to leave, press enter to 'wait'): "
+                    ).strip() or "wait"
+
+                    base_player = investigator_to_dict(inv, roll_information=None)
+                    allowed, final_action = pipeline._safety_check_action(act, base_player)
+
+                    if not allowed:
+                        print("  [Safety Check] That action is not allowed. Please try another action.")
+                        continue
+                    if final_action and final_action != act:
+                        print(f"  [Safety Check] Your action was modified to: {final_action}")
+                        act = final_action
+                    if act is None:
+                        continue
+                    break
+                    
+
+            print(f"  Accepted: {name} — {act!r}")
+            actions.append(act)
+            roll_info.append({
+                "last_roll": "Luck Roll",
+                "result": "static",
+                "value": inv.get_luck(),
+                "difficulty": "n/a",
+            })
+
         if all(a.lower() == "exit" for a in actions):
             print("All players exited. Ending game.")
             break
 
-        # Otherwise, run a turn (we pass 'exit' as-is so DM can handle it if desired)
         result = pipeline.run_turn(
             actions_per_player=actions,
             roll_information_per_player=roll_info,
         )
         print(json.dumps(result, indent=2))
+
+        pipeline.narrate(result)
 
 
 if __name__ == "__main__":
