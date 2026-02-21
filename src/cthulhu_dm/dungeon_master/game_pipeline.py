@@ -13,6 +13,8 @@ import json
 import sys
 from pathlib import Path
 from typing import Dict, List, Optional, Any
+from threading import Thread, Lock
+import yaml
 
 # Add src to Python path for direct script execution
 _src_dir = Path(__file__).resolve().parent.parent.parent
@@ -20,6 +22,7 @@ if str(_src_dir) not in sys.path:
     sys.path.insert(0, str(_src_dir))
 
 from cthulhu_dm.toolkit.character_state import InvestigatorFactory, investigator_to_dict
+from cthulhu_dm.toolkit.ambient_media import AmbientMediaController
 import copy
 from cthulhu_dm.metacontroller.roll import perform_roll, RollResult
 from cthulhu_dm.metacontroller.roll_check import RollDecision
@@ -91,6 +94,8 @@ class GamePipeline:
         self.investigators: List[Any] = []
         self.dungeon_master: Optional[DungeonMaster] = None
         self.meta_controller: Optional[MetaController] = None
+        self.media_controller: Optional[AmbientMediaController] = None
+        self._media_lock = Lock()
 
         self._load_graph()
         self._load_investigators()
@@ -139,6 +144,37 @@ class GamePipeline:
     def _init_meta_controller(self) -> None:
         """Initialize meta controller (safety module) for action validation."""
         self.meta_controller = MetaController(config_path=self.config_path)
+
+    def _init_media_controller(self) -> None:
+        """Initialize media controller for ambient music and handout images."""
+        if self.media_controller is not None:
+            return
+        auto_open_assets = True
+        try:
+            config_path = Path(self.config_path)
+            if config_path.exists():
+                with open(config_path, "r", encoding="utf-8") as f:
+                    config = yaml.safe_load(f) or {}
+                media_cfg = config.get("media", {}) if isinstance(config, dict) else {}
+                if isinstance(media_cfg, dict):
+                    auto_open_assets = bool(media_cfg.get("auto_open_assets", True))
+        except Exception as exc:
+            print(f"Warning: could not read media config, using defaults: {exc}")
+
+        self.media_controller = AmbientMediaController(
+            data_dir=_DATA_DIR,
+            auto_open_assets=auto_open_assets,
+        )
+
+    def _apply_media_update_async(self, output: Dict[str, Any]) -> None:
+        """Apply media changes in the background to avoid delaying turn response."""
+        if self.media_controller is None:
+            return
+        try:
+            with self._media_lock:
+                self.media_controller.apply_from_dm_output(output)
+        except Exception as exc:
+            print(f"Warning: async media update failed: {exc}")
 
     def _build_controller_context(self, player_dict: Dict[str, Any]) -> ControllerContext:
         """Build ControllerContext for safety check from a single player's data."""
@@ -303,6 +339,8 @@ class GamePipeline:
             actions_per_player=actions_per_player,
             roll_information_per_player=roll_information_per_player,
         )
+        if self.media_controller is None:
+            self._init_media_controller()
         output = self.dungeon_master.process_game_turn(game_data)
 
         # Save input and output JSONs to the dungeon_master folder
@@ -364,6 +402,22 @@ class GamePipeline:
         except Exception:
             output.setdefault("validation", {"error": "validation_failed"})
 
+        game_state_update = output.get("game_state_update", {}) if isinstance(output, dict) else {}
+        if isinstance(game_state_update, dict):
+            suggested_next_state = game_state_update.get("suggested_next_state")
+            if isinstance(suggested_next_state, str):
+                suggested_next_state = suggested_next_state.strip()
+                if suggested_next_state and suggested_next_state != self.current_node_id:
+                    if suggested_next_state in self.node_by_id:
+                        self.transition_to(suggested_next_state)
+
+        if self.media_controller is not None and isinstance(output, dict):
+            Thread(
+                target=self._apply_media_update_async,
+                args=(output,),
+                daemon=True,
+            ).start()
+
         return output
 
     def transition_to(self, target_node_id: str) -> None:
@@ -407,6 +461,9 @@ class GamePipeline:
         Prompts for `num_players` names, lets each player choose a role by integer,
         and rolls luck for each. This is a static setup (no LLM/API calls).
         """
+        if self.media_controller is None:
+            self._init_media_controller()
+
         # Load scene + character descriptions from data/opening_scene.json
         try:
             opening_path = _DATA_DIR / "opening_scene.json"
