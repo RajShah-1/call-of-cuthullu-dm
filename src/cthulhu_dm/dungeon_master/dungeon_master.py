@@ -1,0 +1,308 @@
+"""
+LLM-based Dungeon Master using Gemini AI with RAG validation.
+Generates scenarios for players based on game state and validates against rulebook.
+"""
+import json
+import yaml
+from typing import Dict, List, Optional
+from google import genai
+from google.genai import types
+from rag_system import RAGSystem
+
+
+class DungeonMaster:
+    """
+    LLM-based Dungeon Master that generates scenarios for players.
+    Uses RAG to validate scenarios against the rulebook.
+    """
+    
+    def __init__(self, config_path: str = "src/config.yaml", pdf_path: str = "input.pdf"):
+        """
+        Initialize Dungeon Master.
+        
+        Args:
+            config_path: Path to config.yaml containing Gemini API key
+            pdf_path: Path to input.pdf rulebook
+        """
+        self.config_path = config_path
+        self.pdf_path = pdf_path
+        self.api_key = self._load_api_key()
+        self.client = genai.Client(api_key=self.api_key)
+        self.model_name = "gemini-2.5-flash"
+        self.rag_system = RAGSystem(config_path=config_path, pdf_path=pdf_path)
+    
+    def _load_api_key(self) -> str:
+        """Load Gemini API key from YAML file."""
+        with open(self.config_path, 'r') as f:
+            config = yaml.safe_load(f)
+        return config['gemini_api_key']
+    
+    def _build_prompt(self, game_data: Dict) -> str:
+        """
+        Build the prompt for the LLM based on game data.
+        
+        Args:
+            game_data: Dictionary containing player and game-level information
+            
+        Returns:
+            Formatted prompt string
+        """
+        players = game_data.get('players', [])
+        current_state = game_data.get('current_state', {})
+        game_info = game_data.get('game_info', {})
+        
+        prompt = """You are an expert Dungeon Master for a Call of Cthulhu-style investigative horror game.
+
+Your role is to generate compelling, narratively consistent scenarios that move the game forward for each character based on their current situation, the game state, and the rules of the game.
+
+GAME CONTEXT:
+"""
+        
+        # Add game-level information
+        if game_info:
+            prompt += f"- Current Tension Level: {game_info.get('current_tension', 'Unknown')}\n"
+            prompt += f"- Current Mood: {game_info.get('current_mood', 'Unknown')}\n"
+            prompt += f"- Current Game Graph State: {json.dumps(game_info.get('current_game_graph', {}), indent=2)}\n\n"
+        
+        # Add current state information
+        if current_state:
+            prompt += f"CURRENT STATE:\n"
+            prompt += f"- Location in State-Action Graph: {current_state.get('location', 'Unknown')}\n"
+            prompt += f"- World State: {current_state.get('world_state', 'Unknown')}\n"
+            prompt += f"- Player Location: {current_state.get('player_location', 'Unknown')}\n"
+            prompt += f"- Available Clues: {', '.join(current_state.get('available_clues', []))}\n"
+            prompt += f"- Possible Next Events: {', '.join(current_state.get('possible_next_events', []))}\n"
+            prompt += f"- Possible Next States: {json.dumps(current_state.get('next_states', []), indent=2)}\n\n"
+        
+        # Add player information
+        prompt += "PLAYER CHARACTERS:\n"
+        for i, player in enumerate(players, 1):
+            prompt += f"\nPlayer {i} - {player.get('name', 'Unknown')}:\n"
+            prompt += f"- Occupation: {player.get('occupation', 'Unknown')}\n"
+            prompt += f"- Current Status: HP={player.get('hit_points', '?')}, Sanity={player.get('sanity', '?')}, Luck={player.get('luck', '?')}\n"
+            
+            # Add recent roll information
+            if player.get('roll_information'):
+                prompt += f"- Recent Rolls: {json.dumps(player.get('roll_information', {}), indent=2)}\n"
+            
+            # Add character details
+            if player.get('characteristics'):
+                prompt += f"- Key Characteristics: {json.dumps(player.get('characteristics', {}), indent=2)}\n"
+            
+            if player.get('skills'):
+                prompt += f"- Relevant Skills: {json.dumps(player.get('skills', {}), indent=2)}\n"
+            
+            if player.get('backstory'):
+                prompt += f"- Backstory: {player.get('backstory', '')[:200]}...\n"
+        
+        prompt += """
+\nTASK:
+Generate a next scenario for EACH player character that:
+1. Moves the game forward narratively
+2. Is consistent with the current game state and state-action graph
+3. Respects the possible next events and next states from the graph
+4. Takes into account recent dice rolls and their outcomes
+5. Maintains appropriate tension and mood for the game
+6. Provides opportunities for investigation, roleplay, and meaningful choices
+7. Is valid according to the game rulebook
+
+For each player, provide:
+- Do not acknowledge the player's roll results but base the next scenario on the player's role, skills and rolls.
+- A brief narrative description of what happens next (2-3 sentences)
+- Suggested actions the player might take based on their roles, skills and rolls
+- Any clues, NPCs, or environmental elements that become relevant based on the player's role, skills and rolls. Do not give any information about the game world that is not relevant to the player's role, skills and rolls.
+- How this scenario connects to the state-action graph
+
+OUTPUT FORMAT:
+Return a JSON object with this structure:
+{
+  "scenarios": [
+    {
+      "player_name": "Player Name",
+      "narrative": "What happens next for this character...",
+      "suggested_actions": ["action 1", "action 2", "action 3"],
+      "relevant_clues": ["clue 1", "clue 2"],
+      "relevant_npcs": ["NPC 1", "NPC 2"],
+      "environmental_elements": ["element 1", "element 2"],
+      "graph_connection": "How this connects to state-action graph",
+      "tension_impact": "low/medium/high",
+      "mood_shift": "description of mood change if any"
+    }
+  ],
+  "game_state_update": {
+    "suggested_next_state": "state_id",
+    "tension_change": "+1/-1/0",
+    "mood_change": "description"
+  }
+}
+
+IMPORTANT: Ensure all scenarios are valid according to the game rules and respect the constraints of the state-action graph.
+"""
+        
+        return prompt
+    
+    def _get_relevant_rules(self, game_data: Dict) -> str:
+        """
+        Get relevant rules from RAG system based on game context.
+        
+        Args:
+            game_data: Game data dictionary
+            
+        Returns:
+            String containing relevant rules
+        """
+        # Build query from game context
+        query_parts = []
+        
+        if game_data.get('game_info', {}).get('current_mood'):
+            query_parts.append(game_data['game_info']['current_mood'])
+        
+        if game_data.get('current_state', {}).get('player_location'):
+            query_parts.append(game_data['current_state']['player_location'])
+        
+        if game_data.get('current_state', {}).get('possible_next_events'):
+            query_parts.extend(game_data['current_state']['possible_next_events'])
+        
+        query = " ".join(query_parts) if query_parts else "game rules scenario generation"
+        
+        relevant_rules = self.rag_system.search_relevant_rules(query, top_k=5)
+        rules_text = "\n\n".join([f"Page {r['page']}: {r['text']}" for r in relevant_rules])
+        
+        return rules_text
+    
+    def generate_scenarios(self, game_data: Dict) -> Dict:
+        """
+        Generate next scenarios for each player character.
+        
+        Args:
+            game_data: Dictionary containing:
+                - players: List of player character data
+                - current_state: Current state in state-action graph
+                - game_info: Game-level information (tension, mood, graph)
+                
+        Returns:
+            Dictionary containing generated scenarios and validation results
+        """
+        # Get relevant rules from RAG
+        relevant_rules = self._get_relevant_rules(game_data)
+        
+        # Build prompt
+        base_prompt = self._build_prompt(game_data)
+        
+        # Add relevant rules to prompt
+        if relevant_rules:
+            full_prompt = f"""{base_prompt}
+
+RELEVANT RULES FROM RULEBOOK:
+{relevant_rules}
+
+Please ensure your generated scenarios comply with these rules."""
+        else:
+            full_prompt = base_prompt
+        
+        # Call Gemini API
+        try:
+            response = self.client.models.generate_content(
+                model=self.model_name,
+                config=types.GenerateContentConfig(
+                    response_mime_type='application/json',
+                    temperature=0.7,
+                    top_p=0.9,
+                ),
+                contents=[full_prompt]
+            )
+            
+            # Parse response
+            scenarios_data = json.loads(response.text)
+            return scenarios_data
+            
+        except json.JSONDecodeError as e:
+            print(f"Error parsing JSON response: {e}")
+            print(f"Response text: {response.text[:500]}")
+            return {
+                "error": "Failed to parse LLM response",
+                "raw_response": response.text[:500] if 'response' in locals() else "No response"
+            }
+        except Exception as e:
+            print(f"Error generating scenarios: {e}")
+            return {
+                "error": str(e)
+            }
+    
+    def process_game_turn(self, input_json: Dict) -> Dict:
+        """
+        Process a game turn with JSON input.
+        
+        Args:
+            input_json: JSON containing player and game-level information
+            
+        Returns:
+            Dictionary with generated scenarios for each character
+        """
+        return self.generate_scenarios(input_json)
+
+
+def main():
+    """Example usage of the Dungeon Master."""
+    # Example game data structure
+    example_game_data = {
+        "players": [
+            {
+                "name": "Dr. Sarah Chen",
+                "occupation": "Archaeologist",
+                "hit_points": "12",
+                "sanity": "45",
+                "luck": "60",
+                "characteristics": {
+                    "STR": {"regular": "50"},
+                    "DEX": {"regular": "60"},
+                    "INT": {"regular": "80"}
+                },
+                "skills": {
+                    "Library Use": {"regular": "70"},
+                    "Archaeology": {"regular": "80"}
+                },
+                "roll_information": {
+                    "last_roll": "Library Use",
+                    "result": "success",
+                    "value": "65"
+                },
+                "backstory": "Expert in ancient civilizations..."
+            }
+        ],
+        "current_state": {
+            "location": "investigation_library",
+            "world_state": "Investigators are researching ancient texts in the library",
+            "player_location": "Miskatonic University Library",
+            "available_clues": ["Ancient Symbol", "Mysterious Text"],
+            "possible_next_events": ["discovery", "sanity_check", "encounter"],
+            "next_states": [
+                {
+                    "state_id": "discovery_state",
+                    "action": "Successfully decipher text",
+                    "conditions": "INT check success"
+                }
+            ]
+        },
+        "game_info": {
+            "current_tension": "medium",
+            "current_mood": "mysterious",
+            "current_game_graph": {
+                "current_node": "investigation_library",
+                "visited_nodes": ["start", "arrival"]
+            }
+        }
+    }
+    
+    # Initialize dungeon master
+    dm = DungeonMaster(config_path="config.yaml", pdf_path="input.pdf")
+    
+    # Generate scenarios
+    result = dm.process_game_turn(example_game_data)
+    
+    # Print results
+    print(json.dumps(result, indent=2))
+
+
+if __name__ == "__main__":
+    main()
