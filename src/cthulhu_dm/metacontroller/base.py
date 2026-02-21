@@ -1,0 +1,43 @@
+"""Meta controller backbone: coordinates safety, tension, and narrative oversight."""
+
+from abc import ABC, abstractmethod
+from dataclasses import dataclass
+from typing import Any
+
+from cthulhu_dm.metacontroller.safety import SafetyModule, SafetyResult
+
+
+@dataclass
+class ControllerContext:
+    """Current game/scene context for meta controller decisions."""
+
+    scene_description: str = ""
+    character_state: dict[str, Any] | None = None
+    tension_level: float = 0.5
+    # Extensible: add pacing, location, inventory, etc.
+
+
+class MetaController(ABC):
+    """
+    Hidden director above the narrative engine.
+    Knows characters, judges state, tracks tension/pacing, adjusts difficulty.
+    """
+
+    def __init__(self, safety: SafetyModule | None = None) -> None:
+        self.safety = safety or SafetyModule()
+
+    def check_player_input(self, user_input: str, context: ControllerContext | None = None) -> SafetyResult:
+        """
+        Run safety (and future) checks on player input before it reaches the narrative engine.
+        Returns a result indicating whether the input is allowed and why not if rejected.
+        """
+        return self.safety.check(user_input, context)
+
+    # Future hooks for tension, pacing, difficulty (stub for backbone)
+    def get_tension_level(self, context: ControllerContext) -> float:
+        """Return current tension level (0–1). Override for dynamic tracking."""
+        return context.tension_level
+
+    def should_roll_dice(self, action: str, context: ControllerContext) -> bool:
+        """Decide if this action warrants a dice roll. Override for intentional dice use."""
+        return False
