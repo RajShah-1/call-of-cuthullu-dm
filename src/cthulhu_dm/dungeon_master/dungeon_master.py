@@ -112,6 +112,8 @@ Generate a next scenario for EACH player character that:
 8. Is valid according to the game rulebook
 9. If the game is going to end based on the current state and player conditions, generate an appropriate ending scenario that provides closure to the story.
 10. If the game is being too easy or too hard based on the current tension, past few rolls and player conditions, adjust the difficulty of the next scenario accordingly (e.g., introduce a new threat if tension is low, or provide a helpful clue if tension is high).
+11. Select appropriate ambient music for the next state. Choose ONLY from these options: "ship_wreck_and_arrival.mp3", "inside_lighthouse_they_find_blood.mp3", "younglings_fight_flight.mp3", "contemplative_ending.mp3", or "none". Keep the current music playing unless a major scene or mood change requires a new track or silence.
+12. Select an appropriate visual handout or image to display to the players based on the current scene and if they have done sufficient exploration. Choose ONLY from these options: "handout_1_newburyport_letter.png", "handout_2_cassidys_journal.png", "handout_3_turners_notebook.png", "map_beacon_island.png", "map_lighthouse_blueprints.png", "map_rockport_and_folly_point.png", "scene_study_creepy_painting.png", "art_youngling_creature.png", "scene_dead_hybrid_and_youngling.png", "art_lighthouse_shipwreck.png", or "none". Show "none" unless a specific map, letter, or monster is newly encountered.
 - Any clues, NPCs, or environmental elements that become relevant based on the player's role, skills and rolls. Do not give any information about the game world that is not relevant to the player's role, skills and rolls.
 - How this scenario connects to the state-action graph
 
@@ -134,7 +136,9 @@ Return a JSON object with this structure:
   "game_state_update": {
     "suggested_next_state": "state_id",
     "tension_change": "+1/-1/0",
-    "mood_change": "description"
+    "mood_change": "description",
+    "ambient_music": "filename.mp3 or none",
+    "handout_image": "filename.png or none"
   }
 }
 
