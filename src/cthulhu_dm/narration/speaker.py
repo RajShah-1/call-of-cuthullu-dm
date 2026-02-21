@@ -5,7 +5,7 @@ Expected input format: see tmp/dm_out.json (scenarios[].player_name, narrative, 
 
 from typing import Any
 
-from cthulhu_dm.narration.backends import speak
+from cthulhu_dm.narration.backends import DEFAULT_TTS, DEEPGRAM_DEFAULT_MODEL, TTS_ENGINE, speak
 
 
 def _texts_from_dm_output(dm_output: dict[str, Any], include_player_names: bool = True) -> list[str]:
@@ -34,28 +34,37 @@ def speak_dm_output(
     dm_output: dict[str, Any],
     *,
     include_player_names: bool = True,
+    tts: TTS_ENGINE = DEFAULT_TTS,
     voice: str = "en-US-GuyNeural",
     rate: str = "-5%",
     pitch: str = "-2Hz",
     volume: str = "+0%",
     block: bool = True,
+    deepgram_model: str = DEEPGRAM_DEFAULT_MODEL,
 ) -> None:
     """
-    Speak the narrative portions of dungeon master output using Edge TTS.
+    Speak the narrative portions of dungeon master output using the chosen TTS.
 
     Each scenario's narrative is spoken in order. Optionally prefixes with
-    "For <player_name>." for clarity. Uses a single neural voice with
-    configurable rate/pitch/volume for a narrator tone.
+    "For <player_name>." for clarity.
 
     Args:
         dm_output: Dict with "scenarios" (list of {player_name, narrative, ...}). See tmp/dm_out.json.
         include_player_names: If True, say "For <player_name>. <narrative>".
-        voice: Edge TTS voice short name (e.g. en-US-GuyNeural).
-        rate: Speech rate, e.g. "-5%" for slightly slower.
-        pitch: Pitch offset, e.g. "-2Hz" for slightly deeper.
-        volume: Volume offset, e.g. "+0%".
+        tts: "edge_tts" (default) or "deepgram". For deepgram, set DEEPGRAM_API_KEY in .env.
+        voice, rate, pitch, volume: Edge TTS params (ignored for deepgram).
         block: If True, block until each segment finishes playing.
+        deepgram_model: Deepgram model name when tts="deepgram" (e.g. aura-2-thalia-en).
     """
     texts = _texts_from_dm_output(dm_output, include_player_names=include_player_names)
     for t in texts:
-        speak(t, voice=voice, rate=rate, pitch=pitch, volume=volume, block=block)
+        speak(
+            t,
+            tts=tts,
+            voice=voice,
+            rate=rate,
+            pitch=pitch,
+            volume=volume,
+            block=block,
+            deepgram_model=deepgram_model,
+        )
