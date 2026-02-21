@@ -3,12 +3,12 @@
 from __future__ import annotations
 
 import os
+import yaml
 from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from dotenv import load_dotenv
 from langchain_core.messages import HumanMessage, SystemMessage
 from langchain_openai import ChatOpenAI
 
@@ -16,8 +16,6 @@ from cthulhu_dm.metacontroller.state_space import StateSpaceChecker
 
 if TYPE_CHECKING:
     from cthulhu_dm.metacontroller.base import ControllerContext
-
-load_dotenv()
 
 _MODEL = "arcee-ai/trinity-large-preview:free"
 
@@ -99,11 +97,24 @@ class SafetyResult:
         return self.allowed
 
 
-def _get_api_key() -> str:
+def _default_config_path() -> Path:
+    """Default path to config.yaml in project root."""
+    return Path(__file__).resolve().parent.parent.parent.parent / "config.yaml"
+
+
+def _get_openrouter_api_key(config_path: str | Path | None = None) -> str:
+    """Load OpenRouter API key from config.yaml, with fallback to env."""
+    path = Path(config_path) if config_path else _default_config_path()
+    if path.exists():
+        with open(path, encoding="utf-8") as f:
+            config = yaml.safe_load(f) or {}
+        key = config.get("openrouter_api_key")
+        if key:
+            return key
     key = os.environ.get("OPENROUTER_API_KEY")
     if not key:
         raise SafetyError(
-            "No OpenRouter API key found. Set OPENROUTER_API_KEY in .env."
+            "No OpenRouter API key found. Set openrouter_api_key in config.yaml or OPENROUTER_API_KEY in env."
         )
     return key
 
@@ -148,10 +159,11 @@ class SafetyModule:
         self,
         api_key: str | None = None,
         *,
+        config_path: str | Path | None = None,
         user_info: dict[str, Any] | str | Path | None = None,
         state_action_graph: dict[str, Any] | str | Path | None = None,
     ) -> None:
-        self._api_key = api_key or _get_api_key()
+        self._api_key = api_key or _get_openrouter_api_key(config_path)
         self._llm = ChatOpenAI(
             api_key=self._api_key,
             base_url="https://openrouter.ai/api/v1",

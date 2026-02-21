@@ -2,14 +2,13 @@
 
 from __future__ import annotations
 
-import json
 import os
 import re
+import yaml
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from dotenv import load_dotenv
 from langchain_core.messages import HumanMessage, SystemMessage
 from langchain_openai import ChatOpenAI
 
@@ -18,61 +17,28 @@ from cthulhu_dm.metacontroller.state_space import StateSpaceChecker
 if TYPE_CHECKING:
     from cthulhu_dm.metacontroller.base import ControllerContext
 
-load_dotenv()
-
 _MODEL = "arcee-ai/trinity-large-preview:free"
 
 
-def _get_api_key() -> str:
+def _get_openrouter_api_key(config_path: str | Path | None = None) -> str:
+    """Load OpenRouter API key from config.yaml, with fallback to env."""
+    path = Path(config_path) if config_path else Path(__file__).resolve().parent.parent.parent.parent / "config.yaml"
+    if path.exists():
+        with open(path, encoding="utf-8") as f:
+            config = yaml.safe_load(f) or {}
+        key = config.get("openrouter_api_key")
+        if key:
+            return key
     key = os.environ.get("OPENROUTER_API_KEY")
     if not key:
-        raise RollError("No OpenRouter API key found. Set OPENROUTER_API_KEY in .env.")
+        raise RollError(
+            "No OpenRouter API key found. Set openrouter_api_key in config.yaml or OPENROUTER_API_KEY in env."
+        )
     return key
 
 
 def _default_graph_path() -> Path:
     return Path(__file__).resolve().parent.parent / "data" / "state_action_graph.json"
-
-
-def _default_roll_checks_path() -> Path:
-    return Path(__file__).resolve().parent.parent / "data" / "roll_checks.json"
-
-
-def _load_roll_checks(path: Path | None = None) -> list[dict[str, Any]]:
-    """Load skill_requirements from roll_checks.json. Returns empty list if file missing or invalid."""
-    p = path or _default_roll_checks_path()
-    if not p.exists():
-        return []
-    try:
-        data = json.loads(p.read_text(encoding="utf-8"))
-        return data.get("skill_requirements", []) if isinstance(data, dict) else []
-    except (json.JSONDecodeError, OSError):
-        return []
-
-
-def _format_roll_checks_for_prompt(requirements: list[dict[str, Any]]) -> str:
-    """Format skill_requirements as readable reference text for the LLM."""
-    if not requirements:
-        return ""
-    # Group by node_id: node_id -> list of roll lists (each requirement has "skills": [skills])
-    by_node: dict[str, list[list[str]]] = {}
-    for r in requirements:
-        if not isinstance(r, dict):
-            continue
-        node_id = r.get("node_id")
-        skills = r.get("skills")
-        if node_id is None or not isinstance(skills, list):
-            continue
-        key = str(node_id)
-        if key not in by_node:
-            by_node[key] = []
-        by_node[key].append([str(s) for s in skills])
-    lines = ["Reference: if the following node-id/skill is chosen, we require a dice roll:"]
-    for node_id in sorted(by_node):
-        roll_groups = by_node[node_id]
-        parts = [", ".join(r) for r in roll_groups]
-        lines.append(f"  {node_id}: " + " | ".join(parts))
-    return "\n".join(lines)
 
 
 # Ground truth: all valid Call of Cthulhu skills. If the LLM names a skill in this set
@@ -176,10 +142,11 @@ class RollModule:
         self,
         api_key: str | None = None,
         *,
+        config_path: str | Path | None = None,
         user_info: dict[str, Any] | str | Path | None = None,
         state_action_graph: dict[str, Any] | str | Path | None = None,
     ) -> None:
-        self._api_key = api_key or _get_api_key()
+        self._api_key = api_key or _get_openrouter_api_key(config_path)
         self._llm = ChatOpenAI(
             api_key=self._api_key,
             base_url="https://openrouter.ai/api/v1",
@@ -263,10 +230,6 @@ class RollModule:
         system_content = _roll_system_prompt(sorted(ALL_SKILLS))
         human_parts = [f"Player action:\n\n{stripped}"]
 
-        roll_checks_ref = _format_roll_checks_for_prompt(_load_roll_checks())
-        if roll_checks_ref:
-            system_content += f"\n\n--- Roll checks reference (by node) ---\n{roll_checks_ref}\n---"
-
         if state_checker is not None:
             context_block = self._build_context_block(state_checker)
             system_content += f"\n\n--- Current state and investigator (skills + characteristics) ---\n{context_block}\n---"
@@ -278,8 +241,6 @@ class RollModule:
             SystemMessage(content=system_content),
             HumanMessage(content="\n\n".join(human_parts)),
         ]
-        # print(system_content)
-        # print("\n\n".join(human_parts))
         response = self._llm.invoke(messages)
         content = response.content if isinstance(response.content, str) else str(response.content)
         decision = _parse_roll_response(content)

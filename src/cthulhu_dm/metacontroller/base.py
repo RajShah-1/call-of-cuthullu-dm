@@ -24,8 +24,12 @@ class MetaController(ABC):
     Knows characters, judges state, tracks tension/pacing, adjusts difficulty.
     """
 
-    def __init__(self, safety: SafetyModule | None = None) -> None:
-        self.safety = safety or SafetyModule()
+    def __init__(
+        self,
+        safety: SafetyModule | None = None,
+        config_path: str | None = None,
+    ) -> None:
+        self.safety = safety or SafetyModule(config_path=config_path)
 
     def check_player_input(self, user_input: str, context: ControllerContext | None = None) -> SafetyResult:
         """
