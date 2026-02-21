@@ -61,6 +61,7 @@ class Weapon:
 
 @dataclass
 class Investigator:
+    id: str
     name: str
     occupation: str
     age: str
@@ -81,6 +82,9 @@ class Investigator:
     significant_people: Optional[str] = None
     meaningful_locations: Optional[str] = None
     treasured_possessions: Optional[str] = None
+
+    def get_id(self) -> str: return self.id
+    def set_id(self, v: str): self.id = v
 
     def get_name(self) -> str: return self.name
     def set_name(self, v: str): self.name = v
@@ -170,10 +174,26 @@ class Investigator:
         self.weapons = [w for w in self.weapons if w.name != name]
 
 
+PLAYER_ID_TO_NAME_FILE = str(Path(__file__).resolve().parent.parent / "data" / "player_id_to_name.json")
+
+
+def load_player_id_to_name(path: str | Path | None = None) -> dict[str, str]:
+    """
+    Load mapping from player id to DM/display name.
+    Used for prompts and narration so all modules use the same names.
+    """
+    p = Path(path) if path else Path(PLAYER_ID_TO_NAME_FILE)
+    if not p.exists():
+        return {}
+    with open(p, "r", encoding="utf-8") as f:
+        data = json.load(f)
+    return dict(data) if isinstance(data, dict) else {}
+
+
 class InvestigatorFactory:
     """
     Loads investigators from initial_character_states.json and allows
-    initialization by name or occupation.
+    initialization by id, name, or occupation.
     """
 
     DATA_FILE = str(Path(__file__).resolve().parent.parent / "data" / "initial_character_states.json")
@@ -199,7 +219,9 @@ class InvestigatorFactory:
         weapons = [Weapon(**w) for w in data.get("weapons", [])]
 
         luck_val = data.get("luck") or data.get("Luck", "?")
+        inv_id = data.get("id", "")
         return Investigator(
+            id=inv_id,
             name=data["name"],
             occupation=data["occupation"],
             age=data["age"],
@@ -228,6 +250,13 @@ class InvestigatorFactory:
             if inv_data["occupation"].lower() == occupation.lower():
                 return cls._parse_investigator(inv_data)
         raise ValueError(f"No investigator found with occupation: '{occupation}'")
+
+    @classmethod
+    def get_by_id(cls, player_id: str) -> Investigator:
+        for inv_data in cls._load_data()["investigators"]:
+            if inv_data.get("id") == player_id:
+                return cls._parse_investigator(inv_data)
+        raise ValueError(f"No investigator found with id: '{player_id}'")
 
     @classmethod
     def get_by_name(cls, name: str) -> Investigator:

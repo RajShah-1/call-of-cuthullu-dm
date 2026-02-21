@@ -60,3 +60,54 @@ def collect_player_actions(
     See collect_player_actions_async for details.
     """
     return asyncio.run(collect_player_actions_async(players, prompt_fn=prompt_fn))
+
+
+async def collect_single_player_action_async(
+    player_key: str,
+    display_name: str | None = None,
+    *,
+    prompt_fn: Callable[[str], None] | None = None,
+    retry_prompt: bool = False,
+) -> str:
+    """
+    Prompt one player and return their spoken action (transcript).
+    Used for initial input or re-prompt on safety/roll rejection.
+
+    Args:
+        player_key: Key to identify the player (e.g. player_id); used in prompt if display_name is None.
+        display_name: Name to show in the prompt (e.g. from player_id_to_name). If None, uses player_key.
+        prompt_fn: Optional callable(name) to prompt. If None, prints a default prompt.
+        retry_prompt: If True, prompt says "Try again" to indicate a retry.
+
+    Returns:
+        Transcript string (empty if nothing captured).
+    """
+    name = display_name if display_name is not None else player_key
+    prompt = prompt_fn or _default_prompt
+    if retry_prompt:
+        if prompt_fn is None:
+            print(f"\n{name}, that wasn't allowed. Try again — what do you want to do? (speak now)")
+        else:
+            prompt(name)
+    else:
+        prompt(name)
+    transcript = await listen_until_end_of_turn()
+    return transcript or ""
+
+
+def collect_single_player_action(
+    player_key: str,
+    display_name: str | None = None,
+    *,
+    prompt_fn: Callable[[str], None] | None = None,
+    retry_prompt: bool = False,
+) -> str:
+    """
+    Synchronous: prompt one player and return their spoken action.
+    See collect_single_player_action_async for details.
+    """
+    return asyncio.run(
+        collect_single_player_action_async(
+            player_key, display_name, prompt_fn=prompt_fn, retry_prompt=retry_prompt
+        )
+    )
