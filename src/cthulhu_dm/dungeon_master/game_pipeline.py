@@ -391,7 +391,6 @@ class GamePipeline:
             actions_per_player=actions_per_player,
             roll_information_per_player=roll_information_per_player,
         )
-        print(game_data)
         output = self.dungeon_master.process_game_turn(game_data)
 
         # Save input and output JSONs to the dungeon_master folder
@@ -751,12 +750,13 @@ def main():
 
             if use_voice:
                 roll_decision, act = pipeline.get_voice_action_for_player(name, inv)
-                print("Roll decision2: ", roll_decision)
+                print("Roll decision: ", roll_decision)
                 print("Action: ", act)
-                if roll_decision.should_roll:
-                    roll_result = perform_roll(roll_decision)
+                base_player = investigator_to_dict(inv, roll_information=None)
+                context = pipeline._build_controller_context(base_player)
+                roll_result = perform_roll(roll_decision, user_info=context.character_state)
+                if roll_result.performed:
                     print("Roll result: ", roll_result)
-                    user_roll = roll_result
             else:
                 while True:
                     act = input(
@@ -774,8 +774,22 @@ def main():
                         act = final_action
                     if act is None:
                         continue
+
+                    # Roll check (same as voice path)
+                    context = pipeline._build_controller_context(base_player)
+                    try:
+                        roll_decision = pipeline.roll_module.decide(act, context=context)
+                    except Exception as exc:
+                        print(f"  [Roll Check] Failed: {exc}. Try another action.")
+                        continue
+                    if roll_decision.action_denied:
+                        reason = roll_decision.deny_reason or "That action is denied."
+                        print(f"  [Roll Check] {reason}")
+                        continue
+                    roll_result = perform_roll(roll_decision, user_info=context.character_state)
+                    if roll_result.performed:
+                        print("  Roll result: ", roll_result)
                     break
-                    
 
             print(f"  Accepted: {name} — {act!r}")
             actions.append(act)
