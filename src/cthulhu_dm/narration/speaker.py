@@ -64,7 +64,7 @@ def speak_dm_output(
     Args:
         dm_output: Dict with "scenarios" (list of {player_name, narrative, ...}). See tmp/dm_out.json.
         include_player_names: If True, say "For <player_name>. <narrative>".
-        tts: "edge_tts" (default) or "deepgram". For deepgram, set DEEPGRAM_API_KEY in .env.
+        tts: "edge_tts" (default) or "deepgram". For deepgram, set DEEPGRAM_API_KEY in config.yaml.
         voice, rate, pitch, volume: Edge TTS params (ignored for deepgram).
         block: If True, block until all segments finish playing.
         deepgram_model: Deepgram model name when tts="deepgram" (e.g. aura-2-thalia-en).

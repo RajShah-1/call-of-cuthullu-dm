@@ -29,7 +29,7 @@ async def collect_player_actions_async(
       2. Listen to the microphone until end-of-turn (Deepgram Flux).
       3. Store the transcript as actions[player].
 
-    Requires DEEPGRAM_API_KEY in .env. Microphone must be available.
+    Requires DEEPGRAM_API_KEY in config.yaml. Microphone must be available.
 
     Args:
         players: List of player identifiers (e.g. ["Player 1 - Alice", "Player 2 - Bob"]).

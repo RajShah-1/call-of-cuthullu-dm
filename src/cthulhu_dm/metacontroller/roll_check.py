@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 import re
 import yaml
 from dataclasses import dataclass
@@ -21,20 +20,17 @@ _MODEL = "arcee-ai/trinity-large-preview:free"
 
 
 def _get_openrouter_api_key(config_path: str | Path | None = None) -> str:
-    """Load OpenRouter API key from config.yaml, with fallback to env."""
+    """Load OpenRouter API key from config.yaml."""
     path = Path(config_path) if config_path else Path(__file__).resolve().parent.parent.parent.parent / "config.yaml"
     if path.exists():
         with open(path, encoding="utf-8") as f:
             config = yaml.safe_load(f) or {}
-        key = config.get("openrouter_api_key")
+        key = config.get("OPENROUTER_API_KEY") or config.get("openrouter_api_key")
         if key:
             return key
-    key = os.environ.get("OPENROUTER_API_KEY")
-    if not key:
-        raise RollError(
-            "No OpenRouter API key found. Set openrouter_api_key in config.yaml or OPENROUTER_API_KEY in env."
-        )
-    return key
+    raise RollError(
+        "No OpenRouter API key found. Set OPENROUTER_API_KEY (or openrouter_api_key) in config.yaml."
+    )
 
 
 def _default_graph_path() -> Path:

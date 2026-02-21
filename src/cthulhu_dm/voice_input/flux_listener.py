@@ -11,11 +11,10 @@ import queue
 import sys
 import threading
 from datetime import datetime
+from pathlib import Path
 from typing import Optional
 
-from dotenv import load_dotenv
-
-load_dotenv()
+import yaml
 
 SAMPLE_RATE = 16000
 CHANNELS = 1
@@ -24,10 +23,15 @@ CHUNK_BYTES = (SAMPLE_RATE * CHUNK_MS // 1000) * 2  # 2560
 
 
 def _get_deepgram_api_key() -> str:
-    key = os.getenv("DEEPGRAM_API_KEY", "").strip()
+    config_path = Path(__file__).resolve().parent.parent.parent.parent / "config.yaml"
+    config = {}
+    if config_path.exists():
+        with open(config_path, encoding="utf-8") as f:
+            config = yaml.safe_load(f) or {}
+    key = str(config.get("DEEPGRAM_API_KEY") or config.get("deepgram_api_key") or "").strip()
     if not key:
         raise ValueError(
-            "DEEPGRAM_API_KEY is not set. Add it to .env (e.g. DEEPGRAM_API_KEY=your_secret)"
+            "DEEPGRAM_API_KEY is not set in config.yaml. Add DEEPGRAM_API_KEY: your_secret"
         )
     return key
 

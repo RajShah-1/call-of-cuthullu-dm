@@ -1,4 +1,4 @@
-"""TTS backends: Edge TTS (free) and Deepgram (API key from .env)."""
+"""TTS backends: Edge TTS (free) and Deepgram (API key from config.yaml)."""
 
 import asyncio
 import os
@@ -10,16 +10,14 @@ from pathlib import Path
 from typing import Literal, Optional
 
 import edge_tts
-from dotenv import load_dotenv
-
-load_dotenv()
+import yaml
 
 # Default: slightly slower, lower pitch for a narrator/DM tone
 DEFAULT_RATE = "-5%"
 DEFAULT_PITCH = "-2Hz"
 DEFAULT_VOICE = "en-US-GuyNeural"  # Clear, expressive male narrator
 
-# Deepgram: model and API key from .env (DEEPGRAM_API_KEY)
+# Deepgram: model and API key from config.yaml (DEEPGRAM_API_KEY)
 DEEPGRAM_DEFAULT_MODEL = "aura-2-hyperion-en"
 
 TTS_ENGINE = Literal["edge_tts", "deepgram"]
@@ -27,10 +25,15 @@ DEFAULT_TTS: TTS_ENGINE = "deepgram"
 
 
 def _get_deepgram_api_key() -> str:
-    key = os.getenv("DEEPGRAM_API_KEY", "").strip()
+    config_path = Path(__file__).resolve().parent.parent.parent.parent / "config.yaml"
+    config = {}
+    if config_path.exists():
+        with open(config_path, encoding="utf-8") as f:
+            config = yaml.safe_load(f) or {}
+    key = str(config.get("DEEPGRAM_API_KEY") or config.get("deepgram_api_key") or "").strip()
     if not key:
         raise ValueError(
-            "DEEPGRAM_API_KEY is not set. Add it to .env (e.g. DEEPGRAM_API_KEY=your_secret)"
+            "DEEPGRAM_API_KEY is not set in config.yaml. Add DEEPGRAM_API_KEY: your_secret"
         )
     return key
 
@@ -63,7 +66,7 @@ async def _speak_deepgram_async(
     model: str = DEEPGRAM_DEFAULT_MODEL,
     output_path: Optional[Path] = None,
 ) -> Path:
-    """Generate speech with Deepgram TTS (async); returns path to MP3. Uses DEEPGRAM_API_KEY from .env."""
+    """Generate speech with Deepgram TTS (async); returns path to MP3. Uses DEEPGRAM_API_KEY from config.yaml."""
     if not text or not text.strip():
         raise ValueError("text must be non-empty")
     from deepgram import AsyncDeepgramClient
@@ -117,7 +120,7 @@ def speak(
 ) -> None:
     """
     Speak text using the selected TTS engine and play the resulting audio.
-    For deepgram, set DEEPGRAM_API_KEY in .env.
+    For deepgram, set DEEPGRAM_API_KEY in config.yaml.
     """
     if not text or not text.strip():
         return
