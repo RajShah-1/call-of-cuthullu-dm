@@ -60,7 +60,7 @@ GAME CONTEXT:
         
         # Add game-level information
         if game_info:
-            prompt += f"- Current Tension Level Tension Impact: Indicates overall tension level of the game (low : 1-3, medium: 4-7, high: 8-10): {game_info.get('current_tension', 'Unknown')}\n"
+            prompt += f"- Current Tension Level: {game_info.get('current_tension', 'Unknown')}\n"
             prompt += f"- Current Mood: {game_info.get('current_mood', 'Unknown')}\n"
             prompt += f"- Current Game Graph State: {json.dumps(game_info.get('current_game_graph', {}), indent=2)}\n\n"
         
@@ -85,6 +85,10 @@ GAME CONTEXT:
             if player.get('roll_information'):
                 prompt += f"- Recent Rolls: {json.dumps(player.get('roll_information', {}), indent=2)}\n"
             
+            # Add current action (safety-checked) the player wants to do
+            if player.get('current_action'):
+                prompt += f"- Current Action (what they want to do): {player.get('current_action')}\n"
+            
             # Add character details
             if player.get('characteristics'):
                 prompt += f"- Key Characteristics: {json.dumps(player.get('characteristics', {}), indent=2)}\n"
@@ -98,20 +102,14 @@ GAME CONTEXT:
         prompt += """
 \nTASK:
 Generate a next scenario for EACH player character that:
-1. Moves the game forward narratively
-2. Is consistent with the current game state and state-action graph
-3. Respects the possible next events and next states from the graph
-4. Takes into account recent dice rolls and their outcomes
-5. Maintains appropriate tension and mood for the game
-6. Provides opportunities for investigation, roleplay, and meaningful choices
-7. Is valid according to the game rulebook
-8. Output the appropriate change in tension and mood based on the scenario you generate (e.g., a successful discovery might increase tension but improve mood, while a failed sanity check might increase tension and worsen mood).
-
-
-For each player, provide:
-- Do not acknowledge the player's roll results but base the next scenario on the player's role, skills and rolls.
-- A brief narrative description of what happens next (2-3 sentences)
-- Suggested actions the player might take based on their roles, skills and rolls
+1. Incorporates the player's current action (if provided) into the narrative outcome
+2. Moves the game forward narratively
+3. Is consistent with the current game state and state-action graph
+4. Respects the possible next events and next states from the graph
+5. Takes into account recent dice rolls and their outcomes
+6. Maintains appropriate tension and mood for the game
+7. Provides opportunities for investigation, roleplay, and meaningful choices
+8. Is valid according to the game rulebook
 - Any clues, NPCs, or environmental elements that become relevant based on the player's role, skills and rolls. Do not give any information about the game world that is not relevant to the player's role, skills and rolls.
 - How this scenario connects to the state-action graph
 
@@ -138,6 +136,15 @@ Return a JSON object with this structure:
   }
 }
 
+            # If regeneration constraints are provided (from validator), include them
+            regen = game_data.get("regenerate_constraints") if isinstance(game_data, dict) else None
+            if regen:
+                prompt += "\nREGENERATION CONSTRAINTS:\n"
+                allowed = regen.get("allowed_nodes_within_2_hops")
+                if allowed:
+                    prompt += f"- Only suggest transitions to these nodes (or closer): {allowed}\n"
+                if regen.get("message"):
+                    prompt += f"- Note: {regen.get('message')}\n"
 IMPORTANT: Ensure all scenarios are valid according to the game rules and respect the constraints of the state-action graph.
 """
         
