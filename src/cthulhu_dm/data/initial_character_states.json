@@ -1,0 +1,153 @@
+{
+  "investigators": [
+    {
+      "name": "To be determined by player",
+      "occupation": "Antiques Dealer",
+      "age": "39",
+      "hit_points": "11",
+      "sanity": "55",
+      "luck": "",
+      "characteristics": {
+        "STR": { "regular": "65", "hard": "32", "critical_extreme": "13" },
+        "DEX": { "regular": "75", "hard": "37", "critical_extreme": "15" },
+        "INT": { "regular": "55", "hard": "27", "critical_extreme": "11" },
+        "CON": { "regular": "55", "hard": "27", "critical_extreme": "11" },
+        "APP": { "regular": "60", "hard": "30", "critical_extreme": "12" },
+        "POW": { "regular": "55", "hard": "27", "critical_extreme": "11" },
+        "SIZ": { "regular": "55", "hard": "27", "critical_extreme": "11" },
+        "EDU": { "regular": "75", "hard": "37", "critical_extreme": "15" }
+      },
+      "skills": {
+        "Accounting": { "regular": "25", "hard": "12", "critical_extreme": "05" },
+        "Appraise": { "regular": "55", "hard": "27", "critical_extreme": "11" },
+        "Charm": { "regular": "45", "hard": "22", "critical_extreme": "9" },
+        "Climb": { "regular": "20", "hard": "10", "critical_extreme": "4" },
+        "Credit Rating": { "regular": "30", "hard": "15", "critical_extreme": "6" },
+        "Dodge": { "regular": "40", "hard": "20", "critical_extreme": "8" },
+        "Fast Talk": { "regular": "55", "hard": "27", "critical_extreme": "11" },
+        "Fighting (Brawl)": { "regular": "45", "hard": "22", "critical_extreme": "9" },
+        "Firearms (Handgun)": { "regular": "45", "hard": "22", "critical_extreme": "9" },
+        "First Aid": { "regular": "30", "hard": "15", "critical_extreme": "6" },
+        "History": { "regular": "45", "hard": "22", "critical_extreme": "9" },
+        "English": { "regular": "75", "hard": "37", "critical_extreme": "15" },
+        "Jump": { "regular": "20", "hard": "10", "critical_extreme": "4" },
+        "Law": { "regular": "55", "hard": "27", "critical_extreme": "11" },
+        "Library Use": { "regular": "45", "hard": "22", "critical_extreme": "9" },
+        "Listen": { "regular": "20", "hard": "10", "critical_extreme": "4" },
+        "Navigate": { "regular": "40", "hard": "20", "critical_extreme": "8" },
+        "Pilot (Boat)": { "regular": "21", "hard": "10", "critical_extreme": "4" },
+        "Psychology": { "regular": "10", "hard": "5", "critical_extreme": "2" },
+        "Spot Hidden": { "regular": "50", "hard": "25", "critical_extreme": "10" },
+        "Stealth": { "regular": "20", "hard": "10", "critical_extreme": "4" },
+        "Swim": { "regular": "30", "hard": "15", "critical_extreme": "6" },
+        "Throw": { "regular": "20", "hard": "10", "critical_extreme": "4" }
+      },
+      "traits": "Loyal - to a point. Suspicious and cautious - you have a lot to lose if anyone else finds out who you used to be.",
+      "backstory": "A month or so ago, an old partner in crime, smuggler George Cassidy, sent you a strange letter asking if you were still in the business of selling strange and exotic goods. After nearly being busted several years ago, you both vowed to cease your life of crime and obtain respectable occupations.",
+      "gears & possessions":"Screwed up letter from Cassidy, Jeweler's loupe(magnifying glass)"
+    },
+    {
+      "name": "To be determined by player",
+      "occupation": "Artist",
+      "age": "31",
+      "hit_points": "11",
+      "sanity": "60",
+      "luck": "",
+      "characteristics": {
+        "STR": { "regular": "60", "hard": "30", "critical_extreme": "12" },
+        "DEX": { "regular": "45", "hard": "22", "critical_extreme": "9" },
+        "INT": { "regular": "80", "hard": "40", "critical_extreme": "16" },
+        "CON": { "regular": "40", "hard": "20", "critical_extreme": "8" },
+        "APP": { "regular": "50", "hard": "25", "critical_extreme": "10" },
+        "POW": { "regular": "60", "hard": "30", "critical_extreme": "12" },
+        "SIZ": { "regular": "70", "hard": "35", "critical_extreme": "14" },
+        "EDU": { "regular": "75", "hard": "37", "critical_extreme": "15" }
+      },
+      "skills": {
+        "Art/Craft (Art History)": { "regular": "55", "hard": "27", "critical_extreme": "11" },
+        "Art/Craft (Painting)": { "regular": "55", "hard": "27", "critical_extreme": "11" },
+        "Art/Craft (Sketching)": { "regular": "55", "hard": "27", "critical_extreme": "11" },
+        "Charm": { "regular": "50", "hard": "25", "critical_extreme": "10" },
+        "Credit Rating": { "regular": "50", "hard": "25", "critical_extreme": "10" },
+        "Dodge": { "regular": "25", "hard": "12", "critical_extreme": "5" },
+        "Fighting (Brawl)": { "regular": "25", "hard": "12", "critical_extreme": "5" },
+        "Language (Italian)": { "regular": "40", "hard": "20", "critical_extreme": "8" },
+        "Listen": { "regular": "25", "hard": "12", "critical_extreme": "5" },
+        "Psychology": { "regular": "60", "hard": "30", "critical_extreme": "12" },
+        "Spot Hidden": { "regular": "55", "hard": "27", "critical_extreme": "11" }
+      },
+      "traits": "Flamboyant and slightly eccentric, but nobody's fool.",
+      "backstory": "You've dabbled in numerous fields in your life, thanks to having the personal finances to indulge your little whims and foibles. But recently, you've discovered you're real love is art: painting animals and landscapes, as well as studying the classic Renaissance masters."
+    },
+    {
+      "name": "To be determined by player",
+      "occupation": "Bureau Agent",
+      "age": "29",
+      "hit_points": "12",
+      "sanity": "65",
+      "luck": "",
+      "characteristics": {
+        "STR": { "regular": "85", "hard": "42", "critical_extreme": "17" },
+        "DEX": { "regular": "75", "hard": "37", "critical_extreme": "15" },
+        "INT": { "regular": "65", "hard": "32", "critical_extreme": "13" },
+        "CON": { "regular": "50", "hard": "25", "critical_extreme": "10" },
+        "APP": { "regular": "55", "hard": "27", "critical_extreme": "11" },
+        "POW": { "regular": "65", "hard": "32", "critical_extreme": "13" },
+        "SIZ": { "regular": "70", "hard": "35", "critical_extreme": "14" },
+        "EDU": { "regular": "70", "hard": "35", "critical_extreme": "14" }
+      },
+      "skills": {
+        "Credit Rating": { "regular": "30", "hard": "15", "critical_extreme": "6" },
+        "Dodge": { "regular": "40", "hard": "20", "critical_extreme": "8" },
+        "Fast Talk": { "regular": "55", "hard": "27", "critical_extreme": "11" },
+        "Fighting (Brawl)": { "regular": "55", "hard": "27", "critical_extreme": "11" },
+        "Firearms (Handgun)": { "regular": "50", "hard": "25", "critical_extreme": "10" },
+        "Law": { "regular": "25", "hard": "12", "critical_extreme": "5" },
+        "Listen": { "regular": "20", "hard": "10", "critical_extreme": "4" },
+        "Persuade": { "regular": "60", "hard": "30", "critical_extreme": "12" },
+        "Psychology": { "regular": "30", "hard": "15", "critical_extreme": "6" },
+        "Spot Hidden": { "regular": "65", "hard": "32", "critical_extreme": "13" },
+        "Stealth": { "regular": "50", "hard": "25", "critical_extreme": "10" },
+        "Track": { "regular": "40", "hard": "20", "critical_extreme": "8" }
+      },
+      "traits": "Somewhat twitchy and watchful. There's just something about this whole assignment that has you on edge.",
+      "backstory": "You are a Special Agent for the Bureau of Investigation. Your current assignment in this godforsaken hell hole is keeping an eye out for any illegal activity conducted along the popular east coast shipping routes."
+    },
+    {
+      "name": "To be determined by player",
+      "occupation": "Marine Biologist",
+      "age": "28",
+      "hit_points": "14",
+      "sanity": "60",
+      "luck": "",
+      "characteristics": {
+        "STR": { "regular": "45", "hard": "22", "critical_extreme": "9" },
+        "DEX": { "regular": "45", "hard": "22", "critical_extreme": "9" },
+        "INT": { "regular": "80", "hard": "40", "critical_extreme": "16" },
+        "CON": { "regular": "70", "hard": "35", "critical_extreme": "14" },
+        "APP": { "regular": "80", "hard": "40", "critical_extreme": "16" },
+        "POW": { "regular": "60", "hard": "30", "critical_extreme": "12" },
+        "SIZ": { "regular": "70", "hard": "35", "critical_extreme": "14" },
+        "EDU": { "regular": "70", "hard": "35", "critical_extreme": "14" }
+      },
+      "skills": {
+        "Charm": { "regular": "55", "hard": "27", "critical_extreme": "11" },
+        "Dodge": { "regular": "25", "hard": "12", "critical_extreme": "5" },
+        "Fighting (Brawl)": { "regular": "45", "hard": "22", "critical_extreme": "9" },
+        "First Aid": { "regular": "30", "hard": "15", "critical_extreme": "6" },
+        "Language (Latin)": { "regular": "40", "hard": "20", "critical_extreme": "8" },
+        "Library Use": { "regular": "50", "hard": "25", "critical_extreme": "10" },
+        "Natural World": { "regular": "60", "hard": "30", "critical_extreme": "12" },
+        "Navigate": { "regular": "30", "hard": "15", "critical_extreme": "6" },
+        "Pilot (Boat)": { "regular": "40", "hard": "20", "critical_extreme": "8" },
+        "Science (Biology)": { "regular": "40", "hard": "20", "critical_extreme": "8" },
+        "Science (Botany)": { "regular": "60", "hard": "30", "critical_extreme": "12" },
+        "Science (Zoology)": { "regular": "60", "hard": "30", "critical_extreme": "12" },
+        "Spot Hidden": { "regular": "60", "hard": "30", "critical_extreme": "12" },
+        "Swim": { "regular": "50", "hard": "25", "critical_extreme": "10" }
+      },
+      "traits": "Charming, but determined to prove you're more than just a pretty face.",
+      "backstory": "You are more than just charming with good looks. Thanks to your love of the water, you were drawn to marine research - marine biology in particular."
+    }
+  ]
+}
