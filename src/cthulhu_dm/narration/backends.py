@@ -58,39 +58,28 @@ async def _speak_edge_tts_async(
     return path
 
 
-def _speak_deepgram_sync(
-    text: str,
-    model: str = DEEPGRAM_DEFAULT_MODEL,
-    output_path: Optional[Path] = None,
-) -> Path:
-    """Generate speech with Deepgram TTS; returns path to MP3. Reads DEEPGRAM_API_KEY from .env."""
-    if not text or not text.strip():
-        raise ValueError("text must be non-empty")
-    from deepgram import DeepgramClient, SpeakOptions
-
-    path = output_path or Path(tempfile.mktemp(suffix=".mp3"))
-    api_key = _get_deepgram_api_key()
-    client = DeepgramClient(api_key)
-    options = SpeakOptions(model=model)
-    payload = {"text": text.strip()}
-    import time
-    start = time.time()
-    client.speak.v("1").save(str(path), payload, options)
-    print(time.time() - start)
-    return path
-
-
 async def _speak_deepgram_async(
     text: str,
     model: str = DEEPGRAM_DEFAULT_MODEL,
     output_path: Optional[Path] = None,
 ) -> Path:
-    """Generate speech with Deepgram TTS; returns path to MP3."""
-    loop = asyncio.get_event_loop()
-    return await loop.run_in_executor(
-        None,
-        lambda: _speak_deepgram_sync(text, model=model, output_path=output_path),
-    )
+    """Generate speech with Deepgram TTS (async); returns path to MP3. Uses DEEPGRAM_API_KEY from .env."""
+    if not text or not text.strip():
+        raise ValueError("text must be non-empty")
+    from deepgram import AsyncDeepgramClient
+
+    path = output_path or Path(tempfile.mktemp(suffix=".mp3"))
+    api_key = _get_deepgram_api_key()
+    client = AsyncDeepgramClient(api_key=api_key)
+    chunks: list[bytes] = []
+    async for chunk in client.speak.v1.audio.generate(
+        text=text.strip(),
+        model=model,
+        encoding="mp3",
+    ):
+        chunks.append(chunk)
+    path.write_bytes(b"".join(chunks))
+    return path
 
 
 async def _speak_async(

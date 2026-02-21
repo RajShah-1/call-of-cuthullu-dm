@@ -33,7 +33,7 @@ _DATA_DIR = _PACKAGE_DIR / "data"
 _PROJECT_ROOT = _PACKAGE_DIR.parent.parent
 _DEFAULT_GRAPH_PATH = _DATA_DIR / "state_action_graph.json"
 _DM_STUB_PATH = _PROJECT_ROOT / "tmp" / "dm_out.json"
-_DEFAULT_START_NODE = "north_pier_arrival"
+_DEFAULT_START_NODE = "adrift_in_lifeboat"
 
 
 def _build_context(inv, node_id: str, graph: dict) -> ControllerContext:
