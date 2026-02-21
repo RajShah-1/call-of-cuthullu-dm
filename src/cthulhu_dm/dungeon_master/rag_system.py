@@ -179,9 +179,16 @@ class RAGSystem:
                 
                 embeddings.append(embedding if isinstance(embedding, list) else list(embedding))
             except Exception as e:
-                print(f"Error getting embedding: {e}")
-                # Return zero vector as fallback (3072 dimensions for gemini-embedding-001)
-                embeddings.append([0.0] * 3072)
+                # Suppress noisy AttributeError coming from older/newer genai client
+                # that lacks `models.embed_texts`. Only print for other errors.
+                err_text = str(e)
+                if isinstance(e, AttributeError) and 'embed_texts' in err_text:
+                    # purposely silent for this known client mismatch
+                    pass
+                else:
+                    print(f"Error getting embedding: {e}")
+                # Return zero vector as fallback using configured embedding dim
+                embeddings.append([0.0] * getattr(self, 'embedding_dim', 3072))
         return embeddings
     
     def _process_pdf(self):

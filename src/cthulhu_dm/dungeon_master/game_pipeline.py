@@ -20,6 +20,9 @@ if str(_src_dir) not in sys.path:
     sys.path.insert(0, str(_src_dir))
 
 from cthulhu_dm.toolkit.character_state import InvestigatorFactory, investigator_to_dict
+import copy
+from cthulhu_dm.metacontroller.roll import perform_roll, RollResult
+from cthulhu_dm.metacontroller.roll_check import RollDecision
 from cthulhu_dm.metacontroller import ControllerContext, MetaController, SafetyError
 from cthulhu_dm.dungeon_master.dungeon_master import DungeonMaster
 from cthulhu_dm.dungeon_master import validator as dm_validator
@@ -82,6 +85,8 @@ class GamePipeline:
         self.visited_nodes: List[str] = []
         self.current_tension: str = "medium"
         self.current_mood: str = "mysterious"
+        # Optional custom scene description set during interactive setup
+        self.custom_scene_text: Optional[str] = None
 
         self.investigators: List[Any] = []
         self.dungeon_master: Optional[DungeonMaster] = None
@@ -213,6 +218,7 @@ class GamePipeline:
         return {
             "location": self.current_node_id,
             "world_state": node.get("world_state", ""),
+            "scene_description": self.custom_scene_text or node.get("world_state", ""),
             "player_location": node.get("player_location", ""),
             "available_clues": node.get("available_clues", []),
             "possible_next_events": node.get("possible_events", []),
@@ -395,6 +401,94 @@ class GamePipeline:
             roll_information_per_player=roll_information_per_player,
         )
 
+    def interactive_initial_setup(self, num_players: int = 4) -> None:
+        """Interactive static setup for the start of the game.
+
+        Prompts for `num_players` names, lets each player choose a role by integer,
+        and rolls luck for each. This is a static setup (no LLM/API calls).
+        """
+        # Load scene + character descriptions from data/opening_scene.json
+        try:
+            opening_path = _DATA_DIR / "opening_scene.json"
+            if not opening_path.exists():
+                raise FileNotFoundError(f"{opening_path} not found")
+            raw = json.loads(opening_path.read_text(encoding="utf-8"))
+            chars = raw.get("characters", [])
+            scene = raw.get("scene")
+            if not chars:
+                raise ValueError("No characters defined in opening_scene.json")
+        except Exception as e:
+            raise RuntimeError(f"Could not load opening_scene.json: {e}")
+
+        templates = InvestigatorFactory.get_all()
+        if not templates:
+            raise RuntimeError("No investigator templates available for interactive setup.")
+
+        template = templates[0]
+        new_investigators = []
+        assigned_roles = set()  # Track which roles have been assigned
+        
+        print(f"Starting interactive setup for {num_players} players.")
+        print("\nAvailable roles:")
+        for idx, c in enumerate(chars):
+            print(f"  {idx + 1}. {c.get('title')}: {c.get('description', '')}")
+
+        for i in range(1, num_players + 1):
+            name = input(f"\nEnter name for Player {i}: ").strip() or f"Player{i}"
+            
+            # Ask player to choose a role by integer
+            while True:
+                try:
+                    role_choice = input(f"  {name}, choose your role (1-{len(chars)}): ").strip()
+                    role_idx = int(role_choice) - 1
+                    if role_idx < 0 or role_idx >= len(chars):
+                        print(f"  Invalid choice. Please enter a number between 1 and {len(chars)}.")
+                        continue
+                    if role_idx in assigned_roles:
+                        role_title = chars[role_idx].get('title', f'Role {role_idx + 1}')
+                        print(f"  {role_title} is already taken. Please choose another.")
+                        continue
+                    # Valid and unique choice
+                    assigned_roles.add(role_idx)
+                    chosen_role = chars[role_idx]
+                    break
+                except ValueError:
+                    print(f"  Please enter a valid integer.")
+            
+            # Perform an automated luck roll using the metacontroller roll.perform_roll
+            decision = RollDecision(should_roll=True, dice="d100")
+            rr: RollResult = perform_roll(decision)
+            roll = rr.value if rr and rr.performed else 0
+
+            inv = copy.deepcopy(template)
+            inv.name = name
+            inv.luck = str(roll)
+            # Attach the chosen role to this investigator
+            setattr(inv, 'assigned_role', {
+                'id': chosen_role.get('id'),
+                'title': chosen_role.get('title'),
+                'description': chosen_role.get('description')
+            })
+            
+            print(f"  Luck roll: {roll}")
+            new_investigators.append(inv)
+
+        self.investigators = new_investigators
+        print("\nInteractive setup complete. Players:")
+        for inv in self.investigators:
+            role_title = getattr(inv, 'assigned_role', {}).get('title', 'Unassigned') if hasattr(inv, 'assigned_role') and inv.assigned_role else 'Unassigned'
+            print(f" - {inv.name} (Luck: {inv.luck}) as {role_title}")
+
+        # Display opening scene
+        try:
+            if scene:
+                self.custom_scene_text = scene
+                print("\nScene:")
+                print(scene)
+                print("\n")
+        except Exception as e:
+            print(f"Warning: could not set opening scene: {e}")
+
 
 def main():
     """Example: run pipeline with default data."""
@@ -407,28 +501,33 @@ def main():
     # Ensure graph exists (create from PDF if missing)
     pipeline.ensure_graph_exists()
 
-    # Optionally start at a specific node
-    pipeline.set_state("north_pier_arrival")
+    # Interactive initial setup (static: ask for names and luck rolls)
+    pipeline.interactive_initial_setup(num_players=4)
+
     pipeline.current_tension = "medium"
     pipeline.current_mood = "tense"
 
-    # Example roll info and actions for each investigator
-    roll_info = [
-        {"last_roll": "Track", "result": "success", "value": "35", "difficulty": "regular"},
-        {"last_roll": "Spot Hidden", "result": "failure", "value": "72", "difficulty": "regular"},
-    ]
-    actions = [
-        "I follow the footprints toward the thicket",
-        "I search the wreckage for anything useful",
-        "I investigate the area for clues",
-        "I search the wreckage for anything useful",
-    ]
+    # Game loop: continue until ALL players enter 'exit' as their action
+    active = True
+    while True:
+        actions = []
+        roll_info = []
+        for inv in pipeline.investigators:
+            act = input(f"Action for {inv.get_name()} (type 'exit' to leave, press enter to 'wait'): ").strip()
+            actions.append(act or "wait")
+            roll_info.append({"last_roll": "Luck Roll", "result": "static", "value": inv.get_luck(), "difficulty": "n/a"})
 
-    result = pipeline.run_turn(
-        actions_per_player=actions,
-        roll_information_per_player=roll_info,
-    )
-    print(json.dumps(result, indent=2))
+        # If every player chose to exit, terminate the loop and end the game
+        if all(a.lower() == "exit" for a in actions):
+            print("All players exited. Ending game.")
+            break
+
+        # Otherwise, run a turn (we pass 'exit' as-is so DM can handle it if desired)
+        result = pipeline.run_turn(
+            actions_per_player=actions,
+            roll_information_per_player=roll_info,
+        )
+        print(json.dumps(result, indent=2))
 
 
 if __name__ == "__main__":
