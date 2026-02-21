@@ -60,7 +60,7 @@ GAME CONTEXT:
         
         # Add game-level information
         if game_info:
-            prompt += f"- Current Tension Level: {game_info.get('current_tension', 'Unknown')}\n"
+            prompt += f"- Current Tension Level Tension Impact: Indicates overall tension level of the game (low : 1-3, medium: 4-7, high: 8-10): {game_info.get('current_tension', 'Unknown')}\n"
             prompt += f"- Current Mood: {game_info.get('current_mood', 'Unknown')}\n"
             prompt += f"- Current Game Graph State: {json.dumps(game_info.get('current_game_graph', {}), indent=2)}\n\n"
         
@@ -105,6 +105,8 @@ Generate a next scenario for EACH player character that:
 5. Maintains appropriate tension and mood for the game
 6. Provides opportunities for investigation, roleplay, and meaningful choices
 7. Is valid according to the game rulebook
+8. Output the appropriate change in tension and mood based on the scenario you generate (e.g., a successful discovery might increase tension but improve mood, while a failed sanity check might increase tension and worsen mood).
+
 
 For each player, provide:
 - Do not acknowledge the player's roll results but base the next scenario on the player's role, skills and rolls.
