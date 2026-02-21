@@ -1,0 +1,47 @@
+
+{
+    "name": "Raj",
+    "occupation": "Antiques Dealer",
+    "location": "adrift_in_lifeboat",
+    "age": "39",
+    "hit_points": "11",
+    "sanity": "55",
+    "luck": "",
+    "characteristics": {
+        "STR": { "regular": "65", "hard": "32", "critical_extreme": "13" },
+        "DEX": { "regular": "75", "hard": "37", "critical_extreme": "15" },
+        "INT": { "regular": "55", "hard": "27", "critical_extreme": "11" },
+        "CON": { "regular": "55", "hard": "27", "critical_extreme": "11" },
+        "APP": { "regular": "60", "hard": "30", "critical_extreme": "12" },
+        "POW": { "regular": "55", "hard": "27", "critical_extreme": "11" },
+        "SIZ": { "regular": "55", "hard": "27", "critical_extreme": "11" },
+        "EDU": { "regular": "75", "hard": "37", "critical_extreme": "15" }
+    },
+    "skills": {
+        "Accounting": { "regular": "25", "hard": "12", "critical_extreme": "05" },
+        "Appraise": { "regular": "55", "hard": "27", "critical_extreme": "11" },
+        "Charm": { "regular": "45", "hard": "22", "critical_extreme": "9" },
+        "Climb": { "regular": "20", "hard": "10", "critical_extreme": "4" },
+        "Credit Rating": { "regular": "30", "hard": "15", "critical_extreme": "6" },
+        "Dodge": { "regular": "40", "hard": "20", "critical_extreme": "8" },
+        "Fast Talk": { "regular": "55", "hard": "27", "critical_extreme": "11" },
+        "Fighting (Brawl)": { "regular": "45", "hard": "22", "critical_extreme": "9" },
+        "Firearms (Handgun)": { "regular": "45", "hard": "22", "critical_extreme": "9" },
+        "First Aid": { "regular": "30", "hard": "15", "critical_extreme": "6" },
+        "History": { "regular": "45", "hard": "22", "critical_extreme": "9" },
+        "English": { "regular": "75", "hard": "37", "critical_extreme": "15" },
+        "Jump": { "regular": "20", "hard": "10", "critical_extreme": "4" },
+        "Law": { "regular": "55", "hard": "27", "critical_extreme": "11" },
+        "Library Use": { "regular": "45", "hard": "22", "critical_extreme": "9" },
+        "Listen": { "regular": "20", "hard": "10", "critical_extreme": "4" },
+        "Navigate": { "regular": "40", "hard": "20", "critical_extreme": "8" },
+        "Psychology": { "regular": "10", "hard": "5", "critical_extreme": "2" },
+        "Spot Hidden": { "regular": "50", "hard": "25", "critical_extreme": "10" },
+        "Stealth": { "regular": "20", "hard": "10", "critical_extreme": "4" },
+        "Swim": { "regular": "30", "hard": "15", "critical_extreme": "6" },
+        "Throw": { "regular": "20", "hard": "10", "critical_extreme": "4" }
+    },
+    "traits": "Loyal - to a point. Suspicious and cautious - you have a lot to lose if anyone else finds out who you used to be.",
+    "backstory": "A month or so ago, an old partner in crime, smuggler George Cassidy, sent you a strange letter asking if you were still in the business of selling strange and exotic goods. After nearly being busted several years ago, you both vowed to cease your life of crime and obtain respectable occupations.",
+    "gears & possessions":"Screwed up letter from Cassidy, Jeweler's loupe(magnifying glass)"
+}

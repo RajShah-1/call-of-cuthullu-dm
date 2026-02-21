@@ -1,0 +1,251 @@
+"""Roll check module: decides whether to roll and dice dimension from user prompt, user_info, and state-action graph."""
+
+from __future__ import annotations
+
+import os
+import re
+from dataclasses import dataclass
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+from dotenv import load_dotenv
+from langchain_core.messages import HumanMessage, SystemMessage
+from langchain_openai import ChatOpenAI
+
+from cthulhu_dm.metacontroller.state_space import StateSpaceChecker
+
+if TYPE_CHECKING:
+    from cthulhu_dm.metacontroller.base import ControllerContext
+
+load_dotenv()
+
+_MODEL = "arcee-ai/trinity-large-preview:free"
+
+
+def _get_api_key() -> str:
+    key = os.environ.get("OPENROUTER_API_KEY")
+    if not key:
+        raise RollError("No OpenRouter API key found. Set OPENROUTER_API_KEY in .env.")
+    return key
+
+
+def _default_graph_path() -> Path:
+    return Path(__file__).resolve().parent.parent / "data" / "state_action_graph.json"
+
+
+# Ground truth: all valid Call of Cthulhu skills. If the LLM names a skill in this set
+# but the investigator does not have it in user_info.json, we return NO_ROLL and deny the action.
+ALL_SKILLS: frozenset[str] = frozenset({
+    "Accounting", "Appraise", "Art/Craft (Art History)", "Art/Craft (Painting)",
+    "Art/Craft (Sketching)", "Charm", "Climb", "Credit Rating", "Dodge", "Drive Auto",
+    "Elec Repair", "Fast Talk", "Fighting (Brawl)", "Firearms (Handgun)", "First Aid",
+    "History", "Jump", "Language (Other) Italian", "Language (Other) Latin",
+    "Language (Own) English", "Law", "Library Use", "Listen", "Mech. Repair",
+    "Natural World", "Navigate", "Occult", "Persuade", "Pilot (Boat)", "Psychology",
+    "Science (Biology)", "Science (Botany)", "Science (Zoology)", "Spot Hidden",
+    "Stealth", "Swim", "Throw", "Track",
+})
+
+def _roll_system_prompt(superset_skills: list[str]) -> str:
+    skills_list = ", ".join(sorted(superset_skills))
+    return f"""\
+You are a Call of Cthulhu Keeper. You receive the superset of all valid skills and the investigator's sheet. Decide (1) whether the player's action maps to an actual skill from the superset or to a characteristic, (2) whether to allow a roll or deny the action.
+
+Superset of all valid skills (use exact names): {skills_list}
+
+Procedure:
+1. Decide if the action corresponds to an actual skill from the superset above. Match the action to one skill name from that list if applicable.
+2. If it matches a skill from the superset: check whether that skill exists in the investigator's skills (provided below). If the investigator does NOT have that skill, output DENY. If they have it, output ROLL with that skill.
+3. If the action does NOT match any skill in the superset: consider the investigator's characteristics (STR, DEX, INT, CON, APP, POW, SIZ, EDU). If the action reasonably uses a characteristic (e.g. DEX for dodging, STR for forcing), output ROLL with "Characteristic: <name>". Otherwise output NO_ROLL (e.g. purely narrative movement, dialogue).
+
+Call of Cthulhu rules:
+- Skill and characteristic checks use d100 (roll under the value). Use d6 only for luck/damage/random tables when appropriate.
+- Only call for a roll when the outcome is uncertain and meaningful.
+- Do NOT roll for purely narrative movement, opening unlocked doors, or dialogue.
+
+You will be given the investigator's skills (only these may be used for Skill: output), their characteristics, current state, and the player's action.
+
+Respond with exactly one of these formats, nothing else:
+- NO_ROLL
+- ROLL: d100
+- ROLL: d6
+- DENY: <one short sentence explaining why the action is denied>
+
+If you output ROLL, add a second line: either "Skill: <exact name from investigator's list>" or "Characteristic: STR|DEX|INT|CON|APP|POW|SIZ|EDU". Use Skill only when the investigator has that skill; otherwise output DENY.
+"""
+
+
+class RollError(Exception):
+    """Raised when the roll decision cannot be run (missing key, API error, or invalid response)."""
+
+
+@dataclass
+class RollDecision:
+    """Result of the roll module: whether to roll and which die."""
+
+    should_roll: bool
+    dice: str | None = None  # e.g. "d100", "d6"
+    skill_or_stat: str | None = None  # optional, e.g. "Pilot (Boat)", "Spot Hidden"
+    action_denied: bool = False  # True if skill is in ground truth but not in user_info
+    deny_reason: str | None = None  # reason when action_denied
+
+    def __post_init__(self) -> None:
+        if self.should_roll and not self.dice:
+            self.dice = "d100"
+
+
+def _parse_roll_response(text: str) -> RollDecision:
+    raw = (text or "").strip()
+    if not raw:
+        raise RollError("LLM returned an empty response.")
+
+    lines = [ln.strip() for ln in raw.splitlines() if ln.strip()]
+    first = lines[0].upper() if lines else ""
+
+    if first == "NO_ROLL":
+        return RollDecision(should_roll=False)
+
+    if first.startswith("DENY:"):
+        reason = lines[0][len("DENY:"):].strip() or "Action denied."
+        return RollDecision(
+            should_roll=False,
+            action_denied=True,
+            deny_reason=reason,
+        )
+
+    if first.startswith("ROLL:"):
+        rest = lines[0][len("ROLL:"):].strip()
+        dice_match = re.search(r"d(\d+)", rest, re.IGNORECASE)
+        dice = f"d{dice_match.group(1)}" if dice_match else "d100"
+        skill_or_stat = None
+        for ln in lines[1:]:
+            if ln.upper().startswith("SKILL:") or ln.upper().startswith("CHARACTERISTIC:"):
+                skill_or_stat = ln.split(":", 1)[-1].strip()
+                break
+        return RollDecision(should_roll=True, dice=dice, skill_or_stat=skill_or_stat or None)
+
+    raise RollError(f"Unexpected roll response format: {raw[:200]!r}")
+
+
+class RollModule:
+    """Decides whether to roll and the dice dimension using the same model as the safety module."""
+
+    def __init__(
+        self,
+        api_key: str | None = None,
+        *,
+        user_info: dict[str, Any] | str | Path | None = None,
+        state_action_graph: dict[str, Any] | str | Path | None = None,
+    ) -> None:
+        self._api_key = api_key or _get_api_key()
+        self._llm = ChatOpenAI(
+            api_key=self._api_key,
+            base_url="https://openrouter.ai/api/v1",
+            model=_MODEL,
+            temperature=0.1,
+            max_tokens=128,
+        )
+        self._user_info = user_info
+        self._state_action_graph = state_action_graph
+
+    def _state_space_checker(self, context: ControllerContext | None) -> StateSpaceChecker | None:
+        user_info: dict[str, Any] | str | Path | None = None
+        graph: dict[str, Any] | str | Path | None = None
+
+        if context and context.character_state:
+            user_info = context.character_state
+        if user_info is None:
+            user_info = self._user_info
+
+        if context and getattr(context, "state_action_graph", None) is not None:
+            graph = context.state_action_graph
+        if graph is None:
+            graph = self._state_action_graph
+        if graph is None and _default_graph_path().exists():
+            graph = str(_default_graph_path())
+
+        if user_info is None and graph is None:
+            return None
+        return StateSpaceChecker(user_info=user_info, state_action_graph=graph)
+
+    def _build_context_block(self, state_checker: StateSpaceChecker) -> str:
+        """Build context string: state, investigator skills (full), and characteristics."""
+        node = state_checker.current_node
+        ui = state_checker._user_info
+        lines = []
+        if node:
+            lines.extend([
+                f"Current state id: {node.get('id', '?')}.",
+                f"World state: {node.get('world_state', '')}",
+                f"Player location: {node.get('player_location', '')}",
+            ])
+            valid_actions = state_checker.valid_transition_actions
+            if valid_actions:
+                lines.append("Valid transitions from here: " + ", ".join(valid_actions))
+        else:
+            lines.append(f"Current state id: {state_checker.current_location_id or 'unknown'}.")
+
+        # Investigator skills (full list) — only these may be used for ROLL Skill:
+        # skills = ui.get("skills") or {}
+        # if isinstance(skills, dict) and skills:
+        #     skill_list = [f"{k}:{v.get('regular', v)}" for k, v in skills.items()]
+        #     lines.append("Investigator's skills (name: regular %): " + ", ".join(skill_list))
+        # else:
+        #     lines.append("Investigator's skills: none")
+
+        # Characteristics — use when no skill in superset matches (e.g. STR, DEX, INT, CON, APP, POW, SIZ, EDU)
+        characteristics = ui.get("characteristics") or {}
+        if isinstance(characteristics, dict) and characteristics:
+            char_list = [f"{k}:{v.get('regular', v)}" for k, v in characteristics.items()]
+            lines.append("Investigator's characteristics (name: regular %): " + ", ".join(char_list))
+        else:
+            lines.append("Investigator's characteristics: not provided")
+
+        return "\n".join(lines)
+
+    def decide(
+        self,
+        user_prompt: str,
+        context: ControllerContext | None = None,
+    ) -> RollDecision:
+        """
+        Decide whether to roll and what dice dimension based on user prompt,
+        user_info, and state_action_graph. Uses the same OpenRouter model as safety.py.
+        Raises RollError on failure.
+        """
+        stripped = (user_prompt or "").strip()
+        if not stripped:
+            return RollDecision(should_roll=False)
+
+        state_checker = self._state_space_checker(context)
+        system_content = _roll_system_prompt(sorted(ALL_SKILLS))
+        human_parts = [f"Player action:\n\n{stripped}"]
+
+        if state_checker is not None:
+            context_block = self._build_context_block(state_checker)
+            system_content += f"\n\n--- Current state and investigator (skills + characteristics) ---\n{context_block}\n---"
+            human_parts.append(
+                "Match the action to a skill from the superset if applicable; if that skill is not in the investigator's list, output DENY. If no skill fits, consider characteristics and output ROLL with Characteristic or NO_ROLL."
+            )
+
+        messages = [
+            SystemMessage(content=system_content),
+            HumanMessage(content="\n\n".join(human_parts)),
+        ]
+        response = self._llm.invoke(messages)
+        content = response.content if isinstance(response.content, str) else str(response.content)
+        decision = _parse_roll_response(content)
+
+        # Ground truth check: if LLM named a skill in ALL_SKILLS but investigator doesn't have it, deny
+        if decision.should_roll and decision.skill_or_stat and state_checker is not None:
+            user_skills_raw = state_checker._user_info.get("skills") or {}
+            user_skill_keys = set(user_skills_raw.keys()) if isinstance(user_skills_raw, dict) else set()
+            named_skill = decision.skill_or_stat.strip()
+            if named_skill in ALL_SKILLS and named_skill not in user_skill_keys:
+                return RollDecision(
+                    should_roll=False,
+                    action_denied=True,
+                    deny_reason=f"Investigator does not have the required skill: {named_skill}.",
+                )
+
+        return decision
