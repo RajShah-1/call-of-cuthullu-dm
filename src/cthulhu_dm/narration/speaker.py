@@ -109,7 +109,6 @@ def speak_dm_output(
         # segment is ready, while later segments continue generating.
         for task in tasks:
             path = await task
-            print("task done", path)
             audio_q.put(path)
         audio_q.put(_SENTINEL)
 
