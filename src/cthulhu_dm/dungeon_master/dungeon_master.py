@@ -51,7 +51,7 @@ class DungeonMaster:
         current_state = game_data.get('current_state', {})
         game_info = game_data.get('game_info', {})
         
-        prompt = """You are an expert Dungeon Master for a Call of Cthulhu-style investigative horror game.
+        prompt = """You are an expert Dungeon Master for a Call of Cthulhu investigative horror game.
 
 Your role is to generate compelling, narratively consistent scenarios that move the game forward for each character based on their current situation, the game state, and the rules of the game.
 
@@ -101,14 +101,15 @@ GAME CONTEXT:
         
         prompt += """
 \nTASK:
-Generate a next scenario for EACH player character that:
+Generate a next scenario/narrative for EACH player character that:
 1. Incorporates the player's current action (if provided) into the narrative outcome
-2. Moves the game forward narratively
+2. Moves the game forward narratively (AIL FORWARD: If a player fails a roll, DO NOT stall the game with 'nothing happens'. A failure means they succeed but with a terrible consequence, or the failure itself introduces a new threat, forces them to flee, or violently pushes them into a new state.)
 3. Is consistent with the current game state and state-action graph
 4. Respects the possible next events and next states from the graph
 5. Takes into account recent dice rolls and their outcomes
 6. Maintains appropriate tension and mood for the game
 7. Provides opportunities for investigation, roleplay, and meaningful choices
+8. BREAK STAGNATION: The world is alive and dangerous. If players are repeating actions, over-investigating trivial details, or unsure what to do, you MUST introduce a forcing event (an IDEA role (uses int), an NPC enters, a noise is heard, a cultist attacks, a structural collapse occurs) that propels them toward one of the 'Possible Next States'
 8. Is valid according to the game rulebook
 9. If the game is going to end based on the current state and player conditions, generate an appropriate ending scenario that provides closure to the story.
 10. If the game is being too easy or too hard based on the current tension, past few rolls and player conditions, adjust the difficulty of the next scenario accordingly (e.g., introduce a new threat if tension is low, or provide a helpful clue if tension is high).
@@ -124,6 +125,7 @@ Return a JSON object with this structure:
     {
       "player_name": "Player Name",
       "narrative": "What happens next for this character...",
+      "narrative_drive": "What SPECIFIC event, threat, or clue is introduced right now to force the player to take a meaningful new action?",
       "suggested_actions": ["action 1", "action 2", "action 3"],
       "relevant_clues": ["clue 1", "clue 2"],
       "relevant_npcs": ["NPC 1", "NPC 2"],
