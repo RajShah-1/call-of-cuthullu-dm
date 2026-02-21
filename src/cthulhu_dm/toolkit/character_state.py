@@ -1,5 +1,6 @@
 from dataclasses import dataclass
-from typing import Optional
+from pathlib import Path
+from typing import Optional, Dict, Any
 import json
 
 @dataclass
@@ -175,7 +176,7 @@ class InvestigatorFactory:
     initialization by name or occupation.
     """
 
-    DATA_FILE = "../data/initial_character_states.json"
+    DATA_FILE = str(Path(__file__).resolve().parent.parent / "data" / "initial_character_states.json")
     _cache: Optional[dict] = None  # Lazy-load cache to avoid re-reading file on every call
 
     @classmethod
@@ -197,12 +198,14 @@ class InvestigatorFactory:
         }
         weapons = [Weapon(**w) for w in data.get("weapons", [])]
 
+        luck_val = data.get("luck") or data.get("Luck", "?")
         return Investigator(
             name=data["name"],
             occupation=data["occupation"],
             age=data["age"],
             hit_points=data["hit_points"],
             sanity=data["sanity"],
+            luck=luck_val,
             magic_points=data["magic_points"],
             damage_bonus=data["damage_bonus"],
             build=data["build"],
@@ -241,6 +244,54 @@ class InvestigatorFactory:
     def reload(cls):
         """Force a fresh read from disk, e.g. if the file has been updated."""
         cls._cache = None
+
+    @classmethod
+    def get_all(cls) -> list[Investigator]:
+        """Return all investigators from initial_character_states.json."""
+        return [cls._parse_investigator(inv) for inv in cls._load_data()["investigators"]]
+
+
+def investigator_to_dict(
+    inv: Investigator,
+    roll_information: Optional[Dict[str, Any]] = None,
+    current_action: Optional[str] = None,
+) -> Dict[str, Any]:
+    """
+    Convert an Investigator to the dict format expected by the dungeon master.
+
+    Args:
+        inv: Investigator instance
+        roll_information: Optional dict with last_roll, result, value, difficulty
+        current_action: Optional safety-checked action the player wants to do
+
+    Returns:
+        Dict suitable for game_data["players"] list
+    """
+    characteristics = {
+        k: {"regular": v.regular, "hard": v.hard, "critical_extreme": v.critical_extreme}
+        for k, v in inv.characteristics.items()
+    }
+    skills = {
+        k: {"regular": v.regular, "hard": v.hard, "critical_extreme": v.critical_extreme}
+        for k, v in inv.skills.items()
+    }
+    d = {
+        "name": inv.name,
+        "occupation": inv.occupation,
+        "age": inv.age,
+        "hit_points": inv.hit_points,
+        "sanity": inv.sanity,
+        "luck": inv.luck,
+        "characteristics": characteristics,
+        "skills": skills,
+        "backstory": inv.backstory or "",
+        "traits": inv.traits or "",
+    }
+    if roll_information:
+        d["roll_information"] = roll_information
+    if current_action is not None:
+        d["current_action"] = current_action
+    return d
 
 
 # --- Example usage ---
