@@ -5,15 +5,27 @@ that the Flask routes invoke. No terminal I/O — pure data in/out.
 
 from __future__ import annotations
 
+import asyncio
 import copy
 import dataclasses
+import hashlib
 import json
 import logging
 import sys
+import threading
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 logger = logging.getLogger(__name__)
+
+# In-memory cache for pre-generated TTS (narrative_audio_url). Key = cache_id, value = MP3 bytes.
+_tts_cache: Dict[str, bytes] = {}
+# Pending TTS: cache_id -> Event. Background thread sets result in _tts_cache and event.set().
+_tts_pending: Dict[str, threading.Event] = {}
+_tts_pending_lock = threading.Lock()
+
+# Prefix for stable cache id for opening-scene TTS (same scene text = same id across sessions).
+INITIAL_DESCRIPTION_AUDIO_PREFIX = "initial_"
 
 from config import CTHULHU_SRC
 
@@ -189,12 +201,17 @@ def setup_players(
     session.player_names = [p["name"] for p in player_details]
     session.player_roles = [p["role"] for p in player_details]
 
+    # Pre-generate TTS for opening scene; stable id so frontend can cache by id and reuse on reload
+    initial_audio_id, initial_audio_url = _ensure_initial_scene_audio(scene)
+
     logger.info("setup_players done session_id=%s names=%s", session_id, [p["name"] for p in player_details])
     return {
         "session_id": session_id,
         "players": player_details,
         "scene": scene,
         "current_node": pipeline.current_node_id,
+        "initial_description_audio_id": initial_audio_id or None,
+        "initial_description_audio_url": initial_audio_url or None,
     }
 
 
@@ -222,7 +239,7 @@ def get_game_state(session_id: str) -> Dict[str, Any]:
             info["assigned_role"] = inv.assigned_role
         players_info.append(info)
 
-    return {
+    result = {
         "session_id": session_id,
         "turn_number": session.turn_number,
         "current_node": pipeline.current_node_id,
@@ -234,6 +251,14 @@ def get_game_state(session_id: str) -> Dict[str, Any]:
         "next_states": pipeline.get_next_states(),
         "game_state_nodes": pipeline.get_game_state_json(),
     }
+    # Expose stable initial audio id/url so frontend can cache by id and reuse on reload
+    scene = getattr(pipeline, "custom_scene_text", None) or ""
+    if scene and isinstance(scene, str):
+        aid, aurl = _ensure_initial_scene_audio(scene)
+        if aid:
+            result["initial_description_audio_id"] = aid
+            result["initial_description_audio_url"] = aurl
+    return result
 
 
 def get_graph(session_id: str) -> Dict[str, Any]:
@@ -413,6 +438,176 @@ def perform_pending_roll(session_id: str, player_index: int) -> Dict[str, Any]:
 # ── Turn execution ───────────────────────────────────────────────────
 
 
+def _add_narrative_audio_urls(
+    session_id: str, turn_number: int, dm_output: Dict[str, Any]
+) -> Dict[str, Any]:
+    """
+    Add narrative_audio_url to all scenarios and queue TTS generation in a background thread.
+    First scenario is queued first so its audio is ready first; all are fetched later via GET /tts/cached/<id>.
+    """
+    scenarios = dm_output.get("scenarios") or []
+    if not scenarios:
+        return dm_output
+    try:
+        from cthulhu_dm.narration.backends import (
+            DEEPGRAM_DEFAULT_MODEL,
+            _speak_deepgram_async,
+        )
+    except ValueError:
+        logger.debug("TTS not configured (DEEPGRAM_API_KEY missing), skipping narrative audio")
+        return dm_output
+    out = copy.deepcopy(dm_output)
+    out_scenarios = out.get("scenarios") or []
+
+    def cache_id_for(idx: int) -> str:
+        return hashlib.sha256(
+            f"{session_id}:{turn_number}:{idx}".encode()
+        ).hexdigest()[:16]
+
+    # Add narrative_audio_url for every scenario; all will be generated in background (first queued first)
+    for idx, scenario in enumerate(out_scenarios):
+        narrative = (scenario.get("narrative") or "").strip()
+        if not narrative:
+            continue
+        cid = cache_id_for(idx)
+        if cid in _tts_cache:
+            scenario["narrative_audio_url"] = f"/api/game/tts/cached/{cid}"
+            continue
+        scenario["narrative_audio_url"] = f"/api/game/tts/cached/{cid}"
+
+    # Queue all scenarios (0, 1, 2, ...) in a background thread; first is generated first
+    def _generate_all():
+        for idx in range(len(out_scenarios)):
+            scenario = out_scenarios[idx]
+            narrative = (scenario.get("narrative") or "").strip()
+            if not narrative:
+                continue
+            cid = cache_id_for(idx)
+            if cid in _tts_cache:
+                continue
+            with _tts_pending_lock:
+                if cid in _tts_pending:
+                    continue
+                _tts_pending[cid] = threading.Event()
+            try:
+                path = asyncio.run(
+                    _speak_deepgram_async(
+                        narrative, model=DEEPGRAM_DEFAULT_MODEL
+                    )
+                )
+                try:
+                    _tts_cache[cid] = path.read_bytes()
+                finally:
+                    path.unlink(missing_ok=True)
+            except Exception as e:
+                logger.warning("TTS for scenario %s failed: %s", idx, e)
+            finally:
+                with _tts_pending_lock:
+                    ev = _tts_pending.pop(cid, None)
+                if ev is not None:
+                    ev.set()
+
+    t = threading.Thread(target=_generate_all, daemon=True)
+    t.start()
+
+    return out
+
+
+def _get_tts_cache_dir() -> Optional[Path]:
+    """Return TTS_CACHE_DIR path when in Flask app context."""
+    try:
+        from flask import current_app
+        d = current_app.config.get("TTS_CACHE_DIR")
+        return Path(d) if d else None
+    except RuntimeError:
+        return None
+
+
+def get_tts_cached_bytes(
+    cache_id: str,
+    wait_for_pending: bool = True,
+    timeout_seconds: float = 120.0,
+) -> Optional[bytes]:
+    """
+    Return cached TTS MP3 bytes for narrative_audio_url.
+    If wait_for_pending and cache_id is being generated in background, wait up to timeout_seconds.
+    Introduction (initial_) audio is loaded from disk when not in memory.
+    """
+    if cache_id in _tts_cache:
+        return _tts_cache[cache_id]
+    # Introduction audio may be persisted on disk
+    if cache_id.startswith(INITIAL_DESCRIPTION_AUDIO_PREFIX):
+        cache_dir = _get_tts_cache_dir()
+        if cache_dir:
+            disk_path = cache_dir / f"{cache_id}.mp3"
+            if disk_path.is_file():
+                try:
+                    data = disk_path.read_bytes()
+                    _tts_cache[cache_id] = data
+                    return data
+                except OSError:
+                    pass
+    if not wait_for_pending:
+        return None
+    with _tts_pending_lock:
+        ev = _tts_pending.get(cache_id)
+    if ev is not None:
+        ev.wait(timeout=timeout_seconds)
+    return _tts_cache.get(cache_id)
+
+
+def _ensure_initial_scene_audio(scene_text: str) -> tuple[str, str]:
+    """
+    Ensure opening-scene (introduction) TTS is cached. Returns (cache_id, url) for stable reuse.
+    Cache id is derived from scene text. Audio is saved to disk (TTS_CACHE_DIR) so it persists.
+    """
+    if not (scene_text or scene_text.strip()):
+        return "", ""
+    cache_id = INITIAL_DESCRIPTION_AUDIO_PREFIX + hashlib.sha256(
+        scene_text.strip().encode("utf-8")
+    ).hexdigest()[:16]
+    if cache_id in _tts_cache:
+        return cache_id, f"/api/game/tts/cached/{cache_id}"
+    cache_dir = _get_tts_cache_dir()
+    if cache_dir:
+        disk_path = cache_dir / f"{cache_id}.mp3"
+        if disk_path.is_file():
+            try:
+                _tts_cache[cache_id] = disk_path.read_bytes()
+                return cache_id, f"/api/game/tts/cached/{cache_id}"
+            except OSError:
+                pass
+    try:
+        from cthulhu_dm.narration.backends import (
+            DEEPGRAM_DEFAULT_MODEL,
+            _speak_deepgram_async,
+        )
+    except ValueError:
+        return cache_id, ""
+    try:
+        path = asyncio.run(
+            _speak_deepgram_async(
+                scene_text.strip(), model=DEEPGRAM_DEFAULT_MODEL
+            )
+        )
+        try:
+            data = path.read_bytes()
+            _tts_cache[cache_id] = data
+            if cache_dir:
+                try:
+                    cache_dir.mkdir(parents=True, exist_ok=True)
+                    disk_path = cache_dir / f"{cache_id}.mp3"
+                    disk_path.write_bytes(data)
+                except OSError as e:
+                    logger.warning("Could not write introduction TTS to disk: %s", e)
+            return cache_id, f"/api/game/tts/cached/{cache_id}"
+        finally:
+            path.unlink(missing_ok=True)
+    except Exception as e:
+        logger.warning("Initial scene TTS failed: %s", e)
+        return cache_id, ""
+
+
 def submit_turn(
     session_id: str,
     actions: List[str],
@@ -448,6 +643,9 @@ def submit_turn(
         )
         session.turn_number += 1
         mgr.persist_session(session_id)
+
+    # Pre-generate TTS for each scenario so UI can play without waiting
+    dm_output = _add_narrative_audio_urls(session_id, session.turn_number, dm_output or {})
 
     logger.info("submit_turn done session_id=%s turn_number=%s node=%s",
                 session_id, session.turn_number, pipeline.current_node_id)

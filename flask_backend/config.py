@@ -20,6 +20,8 @@ class Config:
     CTHULHU_OPENING_SCENE_PATH = str(CTHULHU_DATA / "opening_scene.json")
 
     GAME_STATE_DIR = str(Path(__file__).resolve().parent / "game_states")
+    # Persist opening-scene (introduction) TTS to disk so it survives restarts
+    TTS_CACHE_DIR = str(Path(__file__).resolve().parent / "tts_cache")
     # Serve ambient music from the DM project
     MEDIA_DIR = str(CTHULHU_DATA / "ambient_music")
     # Serve handout/clue images from the DM project

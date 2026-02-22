@@ -66,6 +66,7 @@ src/cthulhu_dm/dungeon_master/dm_output.json
 
 # Flask backend (flask_backend/)
 flask_backend/game_states/
+flask_backend/tts_cache/
 flask_backend/debug_*.txt
 flask_backend/*.db
 flask_backend/*.sqlite

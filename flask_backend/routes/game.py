@@ -1,10 +1,13 @@
 """
-Game routes: state queries, action validation, turn submission, state transitions.
+Game routes: state queries, action validation, turn submission, state transitions, TTS.
 """
 
+import asyncio
 import logging
+import queue
+import threading
 
-from flask import Blueprint, jsonify, request
+from flask import Blueprint, Response, jsonify, request, stream_with_context
 
 from services import game_service
 
@@ -219,3 +222,80 @@ def list_sessions():
     """List all active game sessions."""
     mgr = game_service.get_session_manager()
     return jsonify({"sessions": mgr.list_sessions()}), 200
+
+
+def _stream_tts_chunks(text: str):
+    """Yield MP3 bytes from Deepgram TTS as they arrive (runs async in a thread, yields to queue)."""
+    from cthulhu_dm.narration.backends import (
+        DEEPGRAM_DEFAULT_MODEL,
+        _get_deepgram_api_key,
+    )
+    from deepgram import AsyncDeepgramClient
+
+    chunk_queue: queue.Queue[bytes | None] = queue.Queue()
+
+    async def _generate():
+        try:
+            api_key = _get_deepgram_api_key()
+            client = AsyncDeepgramClient(api_key=api_key)
+            async for chunk in client.speak.v1.audio.generate(
+                text=text.strip(),
+                model=DEEPGRAM_DEFAULT_MODEL,
+                encoding="mp3",
+            ):
+                chunk_queue.put(chunk)
+        except Exception as e:
+            logger.exception("TTS stream error: %s", e)
+        finally:
+            chunk_queue.put(None)
+
+    def run():
+        asyncio.run(_generate())
+
+    t = threading.Thread(target=run)
+    t.start()
+    while True:
+        chunk = chunk_queue.get()
+        if chunk is None:
+            break
+        yield chunk
+
+
+@game_bp.route("/tts/cached/<cache_id>", methods=["GET"])
+def tts_cached(cache_id: str):
+    """Return pre-generated TTS MP3 from submit_turn (narrative_audio_url)."""
+    audio_bytes = game_service.get_tts_cached_bytes(cache_id)
+    if audio_bytes is None:
+        return jsonify({"error": "Not found"}), 404
+    return Response(
+        audio_bytes,
+        mimetype="audio/mpeg",
+        headers={"Content-Type": "audio/mpeg"},
+    )
+
+
+@game_bp.route("/tts", methods=["POST"])
+def tts():
+    """
+    Stream narration audio using Deepgram TTS (aura-2-hyperion-en).
+    Request body: { "text": "..." }. Streams MP3 bytes (audio/mpeg) as chunks.
+    Requires DEEPGRAM_API_KEY in config.yaml.
+    """
+    data = request.get_json(silent=True) or {}
+    text = (data.get("text") or "").strip()
+    if not text:
+        return jsonify({"error": "text is required"}), 400
+    try:
+        from cthulhu_dm.narration.backends import _get_deepgram_api_key
+        _get_deepgram_api_key()
+    except ValueError as e:
+        logger.warning("TTS config error: %s", e)
+        return jsonify({"error": str(e)}), 503
+    except Exception as e:
+        logger.exception("TTS failed: %s", e)
+        return jsonify({"error": "TTS failed"}), 500
+    return Response(
+        stream_with_context(_stream_tts_chunks(text)),
+        mimetype="audio/mpeg",
+        headers={"Content-Type": "audio/mpeg", "Transfer-Encoding": "chunked"},
+    )
