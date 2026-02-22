@@ -3,13 +3,17 @@ LLM-based Dungeon Master using Gemini AI.
 Generates scenarios for players based on game state and full rulebook context.
 """
 import json
+import time
 import yaml
 import unicodedata
+from datetime import datetime, timezone, timedelta
 from typing import Dict, List, Optional
 from pathlib import Path
 from google import genai
 from google.genai import types
 import PyPDF2
+
+_CACHE_REF_FILENAME = "cache_ref.txt"
 
 
 class DungeonMaster:
@@ -32,6 +36,9 @@ class DungeonMaster:
         self.client = genai.Client(api_key=self.api_key)
         self.model_name = "gemini-3-flash-preview"#gemini-3-flash"  # or "gemini-2.5-flash" for faster responses
         self.rulebook_content = self._extract_rulebook_text()
+        self._rulebook_cache = None
+        self._cache_expiry = 0.0
+        self._init_rulebook_cache()
     
     def _load_api_key(self) -> str:
         """Load Gemini API key from YAML file."""
@@ -59,7 +66,76 @@ class DungeonMaster:
             return text
         except Exception:
             return ""
-    
+
+    def _cache_ref_path(self) -> Path:
+        """Path to persisted cache reference file (survives restarts)."""
+        return Path(__file__).resolve().parent / _CACHE_REF_FILENAME
+
+    def _init_rulebook_cache(self) -> None:
+        """Upload rulebook to Gemini context cache once; reuse handle from file if still valid."""
+        if not self.rulebook_content or not self.rulebook_content.strip():
+            return
+        cache_ref = self._cache_ref_path()
+        try:
+            # Try to reuse cached content from previous run
+            if cache_ref.exists():
+                name = cache_ref.read_text(encoding="utf-8").strip()
+                if name:
+                    try:
+                        cache = self.client.caches.get(name=name)
+                        if not cache.expire_time or cache.model != self.model_name:
+                            raise ValueError("cache expired or wrong model")
+                        exp = (
+                            cache.expire_time
+                            if cache.expire_time.tzinfo
+                            else cache.expire_time.replace(tzinfo=timezone.utc)
+                        )
+                        if exp <= datetime.now(timezone.utc):
+                            raise ValueError("cache already expired")
+                        self._rulebook_cache = cache
+                        self._cache_expiry = (exp - timedelta(minutes=10)).timestamp()
+                        print(f"Rulebook cache reused: {cache.name}")
+                        return
+                    except Exception:
+                        pass
+            # Create new cache and persist name
+            cache = self.client.caches.create(
+                model=self.model_name,
+                config=types.CreateCachedContentConfig(
+                    contents=[
+                        types.Content(
+                            role="user",
+                            parts=[
+                                types.Part(
+                                    text=(
+                                        "COMPLETE RULEBOOK CONTEXT:\n"
+                                        + self.rulebook_content
+                                        + "\n\nUse this rulebook to inform all scenario generation."
+                                    )
+                                )
+                            ],
+                        )
+                    ],
+                    ttl="36000s",  # 10 hours
+                    display_name="rulebook",
+                ),
+            )
+            self._rulebook_cache = cache
+            self._cache_expiry = time.time() + 35400  # refresh ~10 min before 10h TTL
+            try:
+                cache_ref.write_text(cache.name, encoding="utf-8")
+            except Exception:
+                pass
+            print(f"Rulebook cached: {cache.name}")
+        except Exception as e:
+            print(f"Context caching unavailable, falling back to inline: {e}")
+            self._rulebook_cache = None
+
+    def _ensure_cache_valid(self) -> None:
+        """Refresh cache if it is about to expire."""
+        if self._rulebook_cache and time.time() > self._cache_expiry:
+            self._init_rulebook_cache()
+
     def _build_prompt(self, game_data: Dict) -> str:
         """
         Build the prompt for the LLM based on game data.
@@ -285,24 +361,55 @@ Launch a combat scenario with a youngling as soon as all players are on the isla
         Returns:
             Dictionary containing generated scenarios and validation results
         """
-        # Build prompt
+        self._ensure_cache_valid()
+
         base_prompt = self._build_prompt(game_data)
+        unicode_instruction = "\n\nDo not use special Unicode characters like em dashes, en dashes, curly quotes, or ligatures. Use only standard ASCII characters."
 
-        # Add full rulebook context from Input.txt directly
-        if self.rulebook_content:
-            full_prompt = f"""{base_prompt}
-
-COMPLETE RULEBOOK CONTEXT:
-{self.rulebook_content}
-
-Please ensure your generated scenarios comply with this complete rulebook context."""
+        if self._rulebook_cache:
+            print('Using cache for the rulebook')
+            dynamic_prompt = base_prompt + unicode_instruction
+            full_prompt_for_debug = dynamic_prompt
+            try:
+                response = self.client.models.generate_content(
+                    model=self.model_name,
+                    config=types.GenerateContentConfig(
+                        response_mime_type='application/json',
+                        temperature=0.7,
+                        top_p=0.9,
+                        cached_content=self._rulebook_cache.name,
+                    ),
+                    contents=[dynamic_prompt],
+                )
+            except Exception as e:
+                print(f"Cache use failed, falling back to inline rulebook: {e}")
+                self._rulebook_cache = None
+                full_prompt_for_debug = (
+                    f"{base_prompt}\n\nCOMPLETE RULEBOOK CONTEXT:\n"
+                    f"{self.rulebook_content}\n\n"
+                    "Please ensure your generated scenarios comply with this complete rulebook context."
+                    + unicode_instruction
+                )
+                response = self.client.models.generate_content(
+                    model=self.model_name,
+                    config=types.GenerateContentConfig(
+                        response_mime_type='application/json',
+                        temperature=0.7,
+                        top_p=0.9,
+                    ),
+                    contents=[full_prompt_for_debug],
+                )
         else:
-            full_prompt = base_prompt
-
-        full_prompt += "\n\nDo not use special Unicode characters like em dashes, en dashes, curly quotes, or ligatures. Use only standard ASCII characters."
-        
-        # Call Gemini API
-        try:
+            print('Fallingback to full rulebook prompt')
+            if self.rulebook_content:
+                full_prompt_for_debug = (
+                    f"{base_prompt}\n\nCOMPLETE RULEBOOK CONTEXT:\n"
+                    f"{self.rulebook_content}\n\n"
+                    "Please ensure your generated scenarios comply with this complete rulebook context."
+                    + unicode_instruction
+                )
+            else:
+                full_prompt_for_debug = base_prompt + unicode_instruction
             response = self.client.models.generate_content(
                 model=self.model_name,
                 config=types.GenerateContentConfig(
@@ -310,14 +417,15 @@ Please ensure your generated scenarios comply with this complete rulebook contex
                     temperature=0.7,
                     top_p=0.9,
                 ),
-                contents=[full_prompt]
+                contents=[full_prompt_for_debug],
             )
 
-            # Save full prompt for debugging
+        # Save full prompt for debugging
+        try:
             debug_dir = Path(__file__).resolve().parent / "debug_queries"
             debug_dir.mkdir(parents=True, exist_ok=True)
             prompt_path = debug_dir / "latest_dm_full_prompt.txt"
-            prompt_path.write_text(full_prompt, encoding="utf-8")
+            prompt_path.write_text(full_prompt_for_debug, encoding="utf-8")
             
             # Parse response
             scenarios_data = json.loads(response.text)
