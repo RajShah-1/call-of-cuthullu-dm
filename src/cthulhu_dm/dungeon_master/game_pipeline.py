@@ -65,7 +65,7 @@ class GamePipeline:
         graph_path: str = DEFAULT_GRAPH_JSON,
         character_path: Optional[str] = None,
         base_dir: Optional[Path] = None,
-        tension_enabled: bool = True,
+        tension_enabled: bool = False,
     ):
         """
         Initialize the pipeline.
