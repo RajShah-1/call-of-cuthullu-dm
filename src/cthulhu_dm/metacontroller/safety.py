@@ -27,14 +27,18 @@ You MUST ALLOW if the player's action is the same as or clearly consistent with 
 
 Use the current environment (location/scene) only to judge physical possibility—e.g. do not allow "open the vault" if there is no vault in the scene. Allow everything else, including risky or unlikely actions.
 
+If the action is allowed but phrased as a guaranteed outcome or completed result (e.g. "I reach the lighthouse" instead of "I try to reach the lighthouse"), reply MODIFIED with an attempt-based version.
+
 Reply with exactly one line:
 - ALLOWED
+- MODIFIED: <attempt-based version of the player's action>
 - REJECTED: <one short reason>\
 """
 
 
 class SafetyVerdict(Enum):
     ALLOWED = "ALLOWED"
+    MODIFIED = "MODIFIED"
     REJECTED = "REJECTED"
 
 
@@ -52,7 +56,7 @@ class SafetyResult:
 
     @property
     def allowed(self) -> bool:
-        return self.verdict == SafetyVerdict.ALLOWED
+        return self.verdict in (SafetyVerdict.ALLOWED, SafetyVerdict.MODIFIED)
 
     def __bool__(self) -> bool:
         return self.allowed
@@ -91,6 +95,15 @@ def _parse_response(text: str) -> SafetyResult:
 
     if upper == "ALLOWED":
         return SafetyResult(verdict=SafetyVerdict.ALLOWED)
+
+    if upper.startswith("MODIFIED:"):
+        final_input = line[len("MODIFIED:"):].strip()
+        if not final_input:
+            raise SafetyError(f"MODIFIED response missing rewritten input: {raw!r}")
+        return SafetyResult(
+            verdict=SafetyVerdict.MODIFIED,
+            final_input=final_input,
+        )
 
     if upper.startswith("REJECTED:"):
         reason = line[len("REJECTED:"):].strip() or "That action is not allowed."

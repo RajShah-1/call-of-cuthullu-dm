@@ -422,7 +422,7 @@ class GamePipeline:
             result = self.meta_controller.check_player_input(user_action.strip(), context=context, game_history=previous_game_states)
             if result.verdict.value == "REJECTED":
                 return False, None
-            # ALLOWED
+            # ALLOWED or MODIFIED
             final = result.final_input if result.final_input else user_action.strip()
             return True, final
         except SafetyError:
@@ -472,7 +472,7 @@ class GamePipeline:
                 retry = True
                 continue
 
-            safe_action = safety_result.final_input
+            safe_action = safety_result.final_input or transcript
 
             # Roll check
             try:
