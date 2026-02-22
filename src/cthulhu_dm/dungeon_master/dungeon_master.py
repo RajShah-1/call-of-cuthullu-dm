@@ -6,7 +6,7 @@ import json
 import time
 import yaml
 import unicodedata
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 from typing import Dict, List, Optional
 from pathlib import Path
 from google import genai
@@ -93,7 +93,7 @@ class DungeonMaster:
                         if exp <= datetime.now(timezone.utc):
                             raise ValueError("cache already expired")
                         self._rulebook_cache = cache
-                        self._cache_expiry = float("inf")  # never proactively refresh
+                        self._cache_expiry = (exp - timedelta(minutes=10)).timestamp()
                         print(f"Rulebook cache reused: {cache.name}")
                         return
                     except Exception:
@@ -116,12 +116,12 @@ class DungeonMaster:
                             ],
                         )
                     ],
-                    ttl="31536000s",  # 1 year (API does not support infinite TTL)
+                    ttl="36000s",  # 10 hours
                     display_name="rulebook",
                 ),
             )
             self._rulebook_cache = cache
-            self._cache_expiry = float("inf")  # never proactively refresh
+            self._cache_expiry = time.time() + 35400  # refresh ~10 min before 10h TTL
             try:
                 cache_ref.write_text(cache.name, encoding="utf-8")
             except Exception:
@@ -132,7 +132,9 @@ class DungeonMaster:
             self._rulebook_cache = None
 
     def _ensure_cache_valid(self) -> None:
-        """No-op: cache is created with long TTL and never refreshed."""
+        """Refresh cache if it is about to expire."""
+        if self._rulebook_cache and time.time() > self._cache_expiry:
+            self._init_rulebook_cache()
 
     def _build_prompt(self, game_data: Dict) -> str:
         """
