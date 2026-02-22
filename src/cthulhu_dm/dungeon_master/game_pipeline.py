@@ -65,6 +65,7 @@ class GamePipeline:
         graph_path: str = DEFAULT_GRAPH_JSON,
         character_path: Optional[str] = None,
         base_dir: Optional[Path] = None,
+        tension_enabled: bool = True,
     ):
         """
         Initialize the pipeline.
@@ -75,8 +76,10 @@ class GamePipeline:
             graph_path: Path to state_action_graph.json
             character_path: Override for initial_character_states.json (uses InvestigatorFactory default if None)
             base_dir: Base directory for relative paths (default: src/)
+            tension_enabled: If False, tension director is disabled (no background LLM, no directive to DM).
         """
         self.base_dir = Path(base_dir) if base_dir else Path(__file__).parent
+        self.tension_enabled = tension_enabled
         self.config_path = str(Path(config_path) if Path(config_path).is_absolute() else self.base_dir / config_path)
         self.pdf_path = str(Path(pdf_path) if Path(pdf_path).is_absolute() else self.base_dir / pdf_path)
         self.graph_path = str(Path(graph_path) if Path(graph_path).is_absolute() else self.base_dir / graph_path)
@@ -173,7 +176,10 @@ class GamePipeline:
         )
 
     def _init_tension_runtime(self) -> None:
-        """Initialize background tension director (non-blocking LLM updates one JSON file)."""
+        """Initialize background tension director (non-blocking LLM updates one JSON file). Disabled if tension_enabled is False."""
+        if not self.tension_enabled:
+            self.tension_runtime = None
+            return
         tension_path = Path(__file__).resolve().parent / "tension.json"
         llm = GeminiTensionLLM(config_path=self.config_path)
         self.tension_runtime = TensionRuntime(str(tension_path), llm)
@@ -183,7 +189,9 @@ class GamePipeline:
         self,
         roll_information_per_player: Optional[List[Optional[Dict[str, Any]]]] = None,
     ) -> None:
-        """Submit a tension snapshot to the background worker (non-blocking)."""
+        """Submit a tension snapshot to the background worker (non-blocking). No-op if tension disabled."""
+        if not self.tension_enabled or self.tension_runtime is None:
+            return
         roll_information_per_player = roll_information_per_player or []
         failures = 0
         for ri in roll_information_per_player:
@@ -207,13 +215,16 @@ class GamePipeline:
             for e in self.edges_from.get(self.current_node_id or "", [])
         ]
         recent = self.game_state_nodes[-3:]
-        recent_turns = [
-            {
-                "turn_number": n.get("turn_number"),
-                "state_action_graph_node": n.get("state_action_graph_node"),
+        recent_turns = []
+        for n in recent:
+            player_nodes = {
+                p.get("name"): p.get("state_action_graph_node") or p.get("player_location")
+                for p in (n.get("players") or [])
             }
-            for n in recent
-        ]
+            recent_turns.append({
+                "turn_number": n.get("turn_number"),
+                "player_nodes": player_nodes,
+            })
         update = TensionUpdate(
             turn_number=len(self.game_state_nodes),
             node_id=self.current_node_id or "",
@@ -532,9 +543,11 @@ class GamePipeline:
         if self.pending_combat_summary:
             game_info["combat_summary"] = self.pending_combat_summary
             self.pending_combat_summary = None
-        tension_feedback = (self.tension_runtime.latest_feedback() or "").strip()
-        if tension_feedback:
-            game_info["tension_directive"] = tension_feedback
+
+        if self.tension_enabled and self.tension_runtime is not None:
+            tension_feedback = (self.tension_runtime.latest_feedback() or "").strip()
+            if tension_feedback:
+                game_info["tension_directive"] = tension_feedback
         return {
             "players": players,
             "current_state": self.get_current_state_dict(),
@@ -785,6 +798,15 @@ class GamePipeline:
                 "sanity": inv.get_sanity() if hasattr(inv, 'get_sanity') else getattr(inv, 'sanity', ''),
                 "luck": inv.get_luck() if hasattr(inv, 'get_luck') else getattr(inv, 'luck', ''),
                 "player_location": self.current_node_id,  # Each player has their own location
+                # Per-player state-action graph node id. If the investigator object tracks its own node
+                # use that, otherwise default to the pipeline's current node id. This makes the
+                # state node reflect per-player positions rather than a single global node.
+                "state_action_graph_node": (
+                    getattr(inv, 'player_location', None)
+                    or getattr(inv, 'player_node_id', None)
+                    or getattr(inv, 'current_node', None)
+                    or self.current_node_id
+                ),
             }
             # Include assigned role if present
             if hasattr(inv, 'assigned_role') and inv.assigned_role:
@@ -801,7 +823,6 @@ class GamePipeline:
         state_node = {
             "node_id": node_id,
             "turn_number": self.game_state_node_counter,
-            "state_action_graph_node": self.current_node_id,
             "players": players,
             "game_context": {
                 "current_tension": self.current_tension,
@@ -809,6 +830,25 @@ class GamePipeline:
                 "visited_nodes": self.visited_nodes.copy(),
             },
         }
+        # Attach DM output and per-player narratives to the state node for richer context
+        if dm_output and isinstance(dm_output, dict):
+            try:
+                # Save the raw dm_output (should be JSON-serializable)
+                state_node["dm_output"] = dm_output
+
+                # Collect per-player narratives from DM scenarios (if present)
+                scenarios = dm_output.get("scenarios") if isinstance(dm_output, dict) else None
+                if isinstance(scenarios, list):
+                    narratives = {}
+                    for sc in scenarios:
+                        pname = sc.get("player_name") or sc.get("player") or sc.get("name")
+                        if pname:
+                            narratives[pname] = sc.get("narrative")
+                    if narratives:
+                        state_node["dm_narratives"] = narratives
+            except Exception:
+                # Non-fatal: do not prevent state node creation if dm_output contains weird types
+                pass
         
         self.game_state_nodes.append(state_node)
         return state_node
