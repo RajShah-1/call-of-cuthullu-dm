@@ -1,23 +1,24 @@
 """
-LLM-based Dungeon Master using Gemini AI with RAG validation.
-Generates scenarios for players based on game state and validates against rulebook.
+LLM-based Dungeon Master using Gemini AI.
+Generates scenarios for players based on game state and full rulebook context.
 """
 import json
 import yaml
 import unicodedata
 from typing import Dict, List, Optional
+from pathlib import Path
 from google import genai
 from google.genai import types
-from rag_system import RAGSystem
+import PyPDF2
 
 
 class DungeonMaster:
     """
     LLM-based Dungeon Master that generates scenarios for players.
-    Uses RAG to validate scenarios against the rulebook.
+    Uses full rulebook context passed directly to the model.
     """
     
-    def __init__(self, config_path: str = "src/config.yaml", pdf_path: str = "input.pdf"):
+    def __init__(self, config_path: str = "src/config.yaml", pdf_path: str = "Input.txt"):
         """
         Initialize Dungeon Master.
         
@@ -30,13 +31,34 @@ class DungeonMaster:
         self.api_key = self._load_api_key()
         self.client = genai.Client(api_key=self.api_key)
         self.model_name = "gemini-2.5-flash"
-        self.rag_system = RAGSystem(config_path=config_path, pdf_path=pdf_path)
+        self.rulebook_content = self._extract_rulebook_text()
     
     def _load_api_key(self) -> str:
         """Load Gemini API key from YAML file."""
         with open(self.config_path, 'r') as f:
             config = yaml.safe_load(f)
         return config['gemini_api_key']
+
+    def _extract_rulebook_text(self) -> str:
+        """Extract full rulebook text from Input.txt (preferred) or PDF fallback."""
+        source_path = Path(self.pdf_path)
+        if not source_path.exists():
+            return ""
+
+        try:
+            if source_path.suffix.lower() == ".txt":
+                return source_path.read_text(encoding="utf-8")
+
+            text = ""
+            with open(source_path, 'rb') as file:
+                pdf_reader = PyPDF2.PdfReader(file)
+                for page_num, page in enumerate(pdf_reader.pages, 1):
+                    page_text = page.extract_text() or ""
+                    if page_text.strip():
+                        text += f"\n--- PAGE {page_num} ---\n{page_text}\n"
+            return text
+        except Exception:
+            return ""
     
     def _build_prompt(self, game_data: Dict) -> str:
         """
@@ -124,6 +146,7 @@ Generate a next scenario/narrative for EACH player character that:
 10. If the game is being too easy or too hard based on the current tension, past few rolls and player conditions, adjust the difficulty of the next scenario accordingly (e.g., introduce a new threat if tension is low, or provide a helpful clue if tension is high).
 11. Select appropriate ambient music for the next state. Choose ONLY from these options: "ship_wreck_and_arrival.mp3", "inside_lighthouse_they_find_blood.mp3", "younglings_fight_flight.mp3", "contemplative_ending.mp3", or "none". Keep the current music playing unless a major scene or mood change requires a new track or silence.
 12. Select an appropriate visual handout or image to display to the players based on the current scene and if they have done sufficient exploration. Choose ONLY from these options: "handout_1_newburyport_letter.png", "handout_2_cassidys_journal.png", "handout_3_turners_notebook.png", "map_beacon_island.png", "map_lighthouse_blueprints.png", "map_rockport_and_folly_point.png", "scene_study_creepy_painting.png", "art_youngling_creature.png", "scene_dead_hybrid_and_youngling.png", "art_lighthouse_shipwreck.png", or "none". Show "none" unless a specific map, letter, or monster is newly encountered.
+13. Suggested actions should not contradict the current state and possible next events in the graph. For example, if the next possible events are "discovery", "sanity_check", and "encounter", you should not suggest an action like "search for hidden door" that doesn't align with those events.
 - Any clues, NPCs, or environmental elements that become relevant based on the player's role, skills and rolls. Do not give any information about the game world that is not relevant to the player's role, skills and rolls.
 - How this scenario connects to the state-action graph
 
@@ -170,35 +193,6 @@ IMPORTANT: Ensure all scenarios are valid according to the game rules and respec
         
         return prompt
     
-    def _get_relevant_rules(self, game_data: Dict) -> str:
-        """
-        Get relevant rules from RAG system based on game context.
-        
-        Args:
-            game_data: Game data dictionary
-            
-        Returns:
-            String containing relevant rules
-        """
-        # Build query from game context
-        query_parts = []
-        
-        if game_data.get('game_info', {}).get('current_mood'):
-            query_parts.append(game_data['game_info']['current_mood'])
-        
-        if game_data.get('current_state', {}).get('player_location'):
-            query_parts.append(game_data['current_state']['player_location'])
-        
-        if game_data.get('current_state', {}).get('possible_next_events'):
-            query_parts.extend(game_data['current_state']['possible_next_events'])
-        
-        query = " ".join(query_parts) if query_parts else "game rules scenario generation"
-        
-        relevant_rules = self.rag_system.search_relevant_rules(query, top_k=5)
-        rules_text = "\n\n".join([f"Page {r['page']}: {r['text']}" for r in relevant_rules])
-        
-        return rules_text
-    
     def generate_scenarios(self, game_data: Dict) -> Dict:
         """
         Generate next scenarios for each player character.
@@ -212,20 +206,17 @@ IMPORTANT: Ensure all scenarios are valid according to the game rules and respec
         Returns:
             Dictionary containing generated scenarios and validation results
         """
-        # Get relevant rules from RAG
-        relevant_rules = self._get_relevant_rules(game_data)
-        
         # Build prompt
         base_prompt = self._build_prompt(game_data)
-        
-        # Add relevant rules to prompt
-        if relevant_rules:
+
+        # Add full rulebook context from Input.txt directly
+        if self.rulebook_content:
             full_prompt = f"""{base_prompt}
 
-RELEVANT RULES FROM RULEBOOK:
-{relevant_rules}
-
-Please ensure your generated scenarios comply with these rules."""
+COMPLETE RULEBOOK CONTEXT:[
+{self.rulebook_content}
+]
+Please ensure your generated scenarios comply with this complete rulebook context."""
         else:
             full_prompt = base_prompt
 
