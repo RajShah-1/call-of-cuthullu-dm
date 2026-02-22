@@ -524,6 +524,17 @@ class GamePipeline:
         except Exception:
             output.setdefault("validation", {"error": "validation_failed"})
 
+        # Commit DM's suggested next state so the graph advances for the next turn
+        if not output.get("validation", {}).get("any_invalid"):
+            suggested = (output.get("game_state_update") or {}).get("suggested_next_state")
+            if (
+                isinstance(suggested, str)
+                and suggested.strip()
+                and suggested in self.node_by_id
+            ):
+                print('##### update state', suggested)
+                self.set_state(suggested)
+
         # Apply DM-provided hp/sanity changes per player (if present)
         applied_changes: list[dict] = []
         scenarios = output.get("scenarios") if isinstance(output, dict) else None
