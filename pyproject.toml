@@ -20,6 +20,9 @@ matplotlib = "^3.8"
 pyvis = "^0.3"
 deepgram-sdk = "^5.0"
 sounddevice = "^0.4"
+# Flask backend (lives in flask_backend/)
+flask = ">=3.0"
+flask-cors = ">=5.0"
 
 [tool.poetry.group.dev.dependencies]
 pytest = "^7.0"
