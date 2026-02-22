@@ -485,6 +485,12 @@ class GamePipeline:
         Returns:
             Dungeon master output (scenarios, game_state_update, etc.)
         """
+        # Capture the state BEFORE this turn (this is what we'll save in the game state node)
+        state_before_turn = self.current_node_id
+        print(f"\n=== TURN START ===")
+        print(f"Current state: {state_before_turn}")
+        print(f"Visited nodes: {self.visited_nodes}")
+        
         game_data = self.build_game_data(
             actions_per_player=actions_per_player,
             roll_information_per_player=roll_information_per_player,
@@ -549,15 +555,22 @@ class GamePipeline:
             output.setdefault("validation", {"error": "validation_failed"})
 
         # Commit DM's suggested next state so the graph advances for the next turn
+        suggested_next_state = None
         if not output.get("validation", {}).get("any_invalid"):
             suggested = (output.get("game_state_update") or {}).get("suggested_next_state")
+            print(f"  DM suggested next state: {suggested}")
             if (
                 isinstance(suggested, str)
                 and suggested.strip()
                 and suggested in self.node_by_id
             ):
-                print('##### update state', suggested)
+                print(f"  ✅ STATE TRANSITION: {self.current_node_id} → {suggested}")
                 self.set_state(suggested)
+                suggested_next_state = suggested
+            elif suggested:
+                print(f"  ⚠️  Invalid suggested state: '{suggested}' (type={type(suggested)}, in_graph={suggested in self.node_by_id if isinstance(suggested, str) else 'N/A'})")
+        else:
+            print(f"  ⚠️  Validation failed, keeping state at: {self.current_node_id}")
 
         # Apply DM-provided hp/sanity changes per player (if present)
         applied_changes: list[dict] = []
@@ -639,14 +652,21 @@ class GamePipeline:
         output["applied_player_changes"] = applied_changes
 
         # Add a game state node capturing this turn's state and DM output
-        self.add_game_state_node(
+        # Store the state BEFORE transition so the game state node reflects where players were during this turn
+        game_state_node = self.add_game_state_node(
             actions_per_player=actions_per_player,
             roll_information_per_player=roll_information_per_player,
             dm_output=output,
+            state_at_turn_start=state_before_turn,
         )
 
         # Save current game state to disk
         self.save_game_state_to_json()
+        
+        print(f"\n=== TURN END ===")
+        print(f"State after turn: {self.current_node_id}")
+        print(f"State transition: {state_before_turn} → {self.current_node_id}")
+        print(f"Visited nodes: {self.visited_nodes}\n")
 
         # Non-blocking: send snapshot to tension director (runs after DM + validator)
         self._submit_tension_update(roll_information_per_player)
@@ -662,6 +682,7 @@ class GamePipeline:
         actions_per_player: List[str],
         roll_information_per_player: Optional[List[Optional[Dict[str, Any]]]] = None,
         dm_output: Optional[Dict[str, Any]] = None,
+        state_at_turn_start: Optional[str] = None,
     ) -> Dict[str, Any]:
         """
         Create and append a new game state node capturing the current turn's state.
@@ -671,12 +692,17 @@ class GamePipeline:
             actions_per_player: List of actions taken by each player
             roll_information_per_player: Optional roll info per player
             dm_output: Optional DM output (narrative and game state updates)
+            state_at_turn_start: The state node ID at the START of this turn (before any transitions)
 
         Returns:
             The newly created game state node
         """
         node_id = f"state_{self.game_state_node_counter}"
         self.game_state_node_counter += 1
+        
+        # Use the state at turn start (before transition) for this game state node
+        # This ensures the node reflects where players WERE during this turn's actions
+        state_for_this_node = state_at_turn_start if state_at_turn_start is not None else self.current_node_id
         
         # Build players list from current investigators (without skills and characteristics)
         # Extract DM narrative if available
@@ -699,15 +725,15 @@ class GamePipeline:
                 "hit_points": inv.get_hit_points() if hasattr(inv, 'get_hit_points') else getattr(inv, 'hit_points', ''),
                 "sanity": inv.get_sanity() if hasattr(inv, 'get_sanity') else getattr(inv, 'sanity', ''),
                 "luck": inv.get_luck() if hasattr(inv, 'get_luck') else getattr(inv, 'luck', ''),
-                "player_location": self.current_node_id,  # Each player has their own location
+                # Use the state captured at turn start, not the current state (which may have transitioned)
+                "player_location": state_for_this_node,
                 # Per-player state-action graph node id. If the investigator object tracks its own node
-                # use that, otherwise default to the pipeline's current node id. This makes the
-                # state node reflect per-player positions rather than a single global node.
+                # use that, otherwise default to the state at turn start.
                 "state_action_graph_node": (
                     getattr(inv, 'player_location', None)
                     or getattr(inv, 'player_node_id', None)
                     or getattr(inv, 'current_node', None)
-                    or self.current_node_id
+                    or state_for_this_node
                 ),
             }
             # Include assigned role if present
