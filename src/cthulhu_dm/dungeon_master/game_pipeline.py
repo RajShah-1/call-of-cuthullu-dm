@@ -159,10 +159,7 @@ class GamePipeline:
     def _init_meta_controller(self) -> None:
         """Initialize meta controller (safety module) for action validation."""
         self.meta_controller = MetaController(config_path=self.config_path)
-        self.safety_module = SafetyModule(
-            config_path=self.config_path,
-            state_action_graph=self.graph,
-        )
+        self.safety_module = SafetyModule(config_path=self.config_path)
         self.roll_module = RollModule(
             config_path=self.config_path,
             state_action_graph=self.graph,
@@ -399,10 +396,15 @@ class GamePipeline:
         """Build ControllerContext for safety check from a single player's data."""
         character_state = dict(player_dict)
         character_state["location"] = self.current_node_id
+        last_dm_output = None
+        if self.game_state_nodes and isinstance(self.game_state_nodes[-1], dict):
+            last_dm_output = self.game_state_nodes[-1].get("dm_output")
         return ControllerContext(
             character_state=character_state,
             state_action_graph=self.graph,
             tension_level=0.5,
+            custom_scene_text=self.custom_scene_text or "",
+            last_dm_output=last_dm_output,
         )
 
     def _safety_check_action(
@@ -420,7 +422,7 @@ class GamePipeline:
             result = self.meta_controller.check_player_input(user_action.strip(), context=context, game_history=previous_game_states)
             if result.verdict.value == "REJECTED":
                 return False, None
-            # ALLOWED or MODIFIED
+            # ALLOWED
             final = result.final_input if result.final_input else user_action.strip()
             return True, final
         except SafetyError:

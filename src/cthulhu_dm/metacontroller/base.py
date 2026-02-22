@@ -15,7 +15,10 @@ class ControllerContext:
     character_state: dict[str, Any] | None = None
     state_action_graph: dict[str, Any] | None = None
     tension_level: float = 0.5
-    suggested_actions: list[str] | None = None  # DM's suggested actions for this player (from last scenario)
+    suggested_actions: list[str] | None = None  # DM's suggested actions for this player (set by safety from last_dm_output)
+    # Raw data for safety to derive scene + suggested_actions (pipeline only sets these):
+    custom_scene_text: str = ""
+    last_dm_output: dict[str, Any] | None = None
     # Extensible: add pacing, location, inventory, etc.
 
 
