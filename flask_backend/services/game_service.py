@@ -353,6 +353,9 @@ def submit_turn(
         "turn_number": session.turn_number,
         "dm_output": dm_output,
         "current_node": pipeline.current_node_id,
+        "is_terminal_state": bool((dm_output or {}).get("game_over", False)),
+        "end_state": (dm_output or {}).get("end_state"),
+        "end_reason": (dm_output or {}).get("end_reason"),
     }
 
 
