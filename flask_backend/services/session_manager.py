@@ -26,6 +26,8 @@ class GameSession:
         self.player_names: list[str] = []
         self.player_roles: list[dict] = []
         self.lock = threading.Lock()
+        # When validate_action returns "roll required", store pending roll for perform_roll
+        self.pending_roll: Optional[Dict[str, Any]] = None  # player_index, roll_decision (dict), effective_action, was_modified
 
     def to_summary(self) -> Dict[str, Any]:
         return {

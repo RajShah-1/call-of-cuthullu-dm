@@ -2,9 +2,13 @@
 Game routes: state queries, action validation, turn submission, state transitions.
 """
 
+import logging
+
 from flask import Blueprint, jsonify, request
 
 from services import game_service
+
+logger = logging.getLogger(__name__)
 
 game_bp = Blueprint("game", __name__, url_prefix="/api/game")
 
@@ -53,6 +57,7 @@ def validate_action():
     session_id = data.get("session_id")
     player_index = data.get("player_index")
     action = data.get("action", "").strip()
+    logger.debug("POST /validate-action session_id=%s player_index=%s", session_id, player_index)
 
     if not session_id:
         return jsonify({"error": "session_id is required"}), 400
@@ -65,6 +70,65 @@ def validate_action():
         session_id=session_id,
         player_index=int(player_index),
         action=action,
+    )
+    if "error" in result:
+        return jsonify(result), 400
+    return jsonify(result), 200
+
+
+@game_bp.route("/check-roll", methods=["POST"])
+def check_roll():
+    """
+    After validate_action returns allowed/modified, call this with the effective action
+    to see if a roll is required. Request: session_id, player_index, action, was_modified (optional).
+    """
+    data = request.get_json(silent=True) or {}
+    session_id = data.get("session_id")
+    player_index = data.get("player_index")
+    action = data.get("action", "").strip()
+    was_modified = data.get("was_modified", False)
+    logger.debug("POST /check-roll session_id=%s player_index=%s", session_id, player_index)
+    if not session_id:
+        return jsonify({"error": "session_id is required"}), 400
+    if player_index is None:
+        return jsonify({"error": "player_index is required"}), 400
+    result = game_service.check_roll(
+        session_id=session_id,
+        player_index=int(player_index),
+        action=action,
+        was_modified=bool(was_modified),
+    )
+    if "error" in result:
+        return jsonify(result), 400
+    return jsonify(result), 200
+
+
+@game_bp.route("/perform-roll", methods=["POST"])
+def perform_roll():
+    """
+    Perform the pending roll for a player (after they click "Roll dice" in the UI).
+
+    Request body:
+    {
+        "session_id": "abc123",
+        "player_index": 0
+    }
+
+    Response: same as validate_action when status is allowed/modified (includes roll).
+    """
+    data = request.get_json(silent=True) or {}
+    session_id = data.get("session_id")
+    player_index = data.get("player_index")
+    logger.debug("POST /perform-roll session_id=%s player_index=%s", session_id, player_index)
+
+    if not session_id:
+        return jsonify({"error": "session_id is required"}), 400
+    if player_index is None:
+        return jsonify({"error": "player_index is required"}), 400
+
+    result = game_service.perform_pending_roll(
+        session_id=session_id,
+        player_index=int(player_index),
     )
     if "error" in result:
         return jsonify(result), 400
@@ -104,6 +168,7 @@ def submit_turn():
     session_id = data.get("session_id")
     actions = data.get("actions")
     roll_info = data.get("roll_info")
+    logger.debug("POST /submit-turn session_id=%s actions_count=%s", session_id, len(actions) if isinstance(actions, list) else 0)
 
     if not session_id:
         return jsonify({"error": "session_id is required"}), 400
