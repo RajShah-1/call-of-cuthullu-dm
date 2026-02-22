@@ -4,6 +4,7 @@ Generates scenarios for players based on game state and validates against rulebo
 """
 import json
 import yaml
+import unicodedata
 from typing import Dict, List, Optional
 from google import genai
 from google.genai import types
@@ -57,6 +58,14 @@ Your role is to generate compelling, narratively consistent scenarios that move 
 
 GAME CONTEXT:
 """
+    # Functions available to the runtime (for informational purposes).
+    # The environment exposes the following character-state helper functions:
+    # - set_hit_points(player_name: str, new_hp: int): set the investigator's hit points.
+    # - set_sanity(player_name: str, new_sanity: int): set the investigator's sanity value.
+    # When you recommend HP or sanity changes in your scenarios, include the fields
+    # described in OUTPUT FORMAT below (do NOT attempt to invoke code; return the
+    # hp/sanity changes as structured JSON fields so the environment can apply them).
+
         
         # Add game-level information
         if game_info:
@@ -121,20 +130,23 @@ Generate a next scenario/narrative for EACH player character that:
 OUTPUT FORMAT:
 Return a JSON object with this structure:
 {
-  "scenarios": [
-    {
-      "player_name": "Player Name",
-      "narrative": "What happens next for this character...",
-      "narrative_drive": "What SPECIFIC event, threat, or clue is introduced right now to force the player to take a meaningful new action?",
-      "suggested_actions": ["action 1", "action 2", "action 3"],
-      "relevant_clues": ["clue 1", "clue 2"],
-      "relevant_npcs": ["NPC 1", "NPC 2"],
-      "environmental_elements": ["element 1", "element 2"],
-      "graph_connection": "How this connects to state-action graph",
-      "tension_impact": "low/medium/high",
-      "mood_shift": "description of mood change if any"
-    }
-  ],
+        "scenarios": [
+        {
+            "player_name": "Player Name",
+            "narrative": "What happens next for this character...",
+            "narrative_drive": "What SPECIFIC event, threat, or clue is introduced right now to force the player to take a meaningful new action?",
+            "suggested_actions": ["action 1", "action 2", "action 3"],
+            "relevant_clues": ["clue 1", "clue 2"],
+            "relevant_npcs": ["NPC 1", "NPC 2"],
+            "environmental_elements": ["element 1", "element 2"],
+            "graph_connection": "How this connects to state-action graph",
+            "tension_impact": "low/medium/high",
+            "mood_shift": "description of mood change if any",
+            "hp_change": 0,                     # integer: positive or negative delta to apply to HP
+            "sanity_loss": false,               # boolean: whether sanity should be deducted
+            "sanity_loss_amount": null          # integer or null: if provided, exact points to deduct; otherwise environment will roll d4
+        }
+    ],
   "game_state_update": {
     "suggested_next_state": "state_id",
     "tension_change": "+1/-1/0",
@@ -216,6 +228,8 @@ RELEVANT RULES FROM RULEBOOK:
 Please ensure your generated scenarios comply with these rules."""
         else:
             full_prompt = base_prompt
+
+        full_prompt += "\n\nDo not use special Unicode characters like em dashes, en dashes, curly quotes, or ligatures. Use only standard ASCII characters."
         
         # Call Gemini API
         try:
@@ -231,6 +245,47 @@ Please ensure your generated scenarios comply with these rules."""
             
             # Parse response
             scenarios_data = json.loads(response.text)
+
+            # Helper: decode escaped unicode sequences if present (e.g. "\\u2019")
+            def _decode_escaped_unicode(s: str) -> str:
+                if not isinstance(s, str):
+                    return s
+                if "\\u" not in s and "\\x" not in s:
+                    return s
+                try:
+                    # Prefer unicode_escape decoding for common escape sequences
+                    return s.encode("utf-8").decode("unicode_escape")
+                except Exception:
+                    try:
+                        # Fallback: use JSON string parsing to interpret escapes
+                        return json.loads('"' + s.replace('"', '\\"') + '"')
+                    except Exception:
+                        return s
+
+            # Sanitize narrative text fields to remove control/special unicode characters
+            def _sanitize_text(txt: str) -> str:
+                if not isinstance(txt, str):
+                    return txt
+                # First decode any escaped unicode sequences like '\\u2019'
+                decoded = _decode_escaped_unicode(txt)
+                # Normalize and remove characters in Unicode 'Other' categories (Cc, Cf, Cs, Co, Cn)
+                s = unicodedata.normalize("NFKC", decoded)
+                text = s.replace('\u2014', '--').replace('\u2013', '-')
+                text = text.replace('\u2019', "'").replace('\u201c', '"').replace('\u201d', '"')
+                return "".join(ch for ch in text if not unicodedata.category(ch).startswith("C"))
+
+            # Recursively process scenarios dict/list and sanitize string fields
+            def _process_value(v):
+                if isinstance(v, str):
+                    return _sanitize_text(v)
+                if isinstance(v, dict):
+                    return {k: _process_value(val) for k, val in v.items()}
+                if isinstance(v, list):
+                    return [_process_value(x) for x in v]
+                return v
+
+            if isinstance(scenarios_data, dict):
+                scenarios_data = _process_value(scenarios_data)
             return scenarios_data
             
         except json.JSONDecodeError as e:

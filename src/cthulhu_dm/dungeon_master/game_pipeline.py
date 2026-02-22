@@ -98,8 +98,6 @@ class GamePipeline:
         # Game state tracking: maintains a sequential list of game state nodes
         self.game_state_nodes: List[Dict[str, Any]] = []
         self.game_state_node_counter: int = 0  # Increments to create unique node IDs
-        # Last DM output (scenarios with suggested_actions per player); set after run_turn for next turn's roll check
-        self.last_dm_result: Optional[Dict[str, Any]] = None
 
         self._load_graph()
         self._load_investigators()
@@ -157,30 +155,14 @@ class GamePipeline:
             state_action_graph=self.graph,
         )
 
-    def _get_suggested_actions_for_player(self, player_name: str) -> List[str]:
-        """Return suggested_actions for this player from the last DM result (empty if none)."""
-        if not self.last_dm_result:
-            return []
-        scenarios = self.last_dm_result.get("scenarios") or []
-        for s in scenarios:
-            if (s.get("player_name") or "").strip() == (player_name or "").strip():
-                actions = s.get("suggested_actions")
-                return list(actions) if isinstance(actions, (list, tuple)) else []
-        return []
-
-    def _build_controller_context(
-        self,
-        player_dict: Dict[str, Any],
-        suggested_actions: Optional[List[str]] = None,
-    ) -> ControllerContext:
-        """Build ControllerContext for safety/roll check from a single player's data."""
+    def _build_controller_context(self, player_dict: Dict[str, Any]) -> ControllerContext:
+        """Build ControllerContext for safety check from a single player's data."""
         character_state = dict(player_dict)
         character_state["location"] = self.current_node_id
         return ControllerContext(
             character_state=character_state,
             state_action_graph=self.graph,
             tension_level=0.5,
-            suggested_actions=suggested_actions,
         )
 
     def _safety_check_action(
@@ -219,8 +201,7 @@ class GamePipeline:
         Returns the accepted (safe, roll-allowed) action string.
         """
         base_player = investigator_to_dict(inv, roll_information=None)
-        suggested = self._get_suggested_actions_for_player(player_name)
-        context = self._build_controller_context(base_player, suggested_actions=suggested)
+        context = self._build_controller_context(base_player)
         retry = False
 
         while True:
@@ -471,13 +452,85 @@ class GamePipeline:
         except Exception:
             output.setdefault("validation", {"error": "validation_failed"})
 
+        # Apply DM-provided hp/sanity changes per player (if present)
+        applied_changes: list[dict] = []
+        scenarios = output.get("scenarios") if isinstance(output, dict) else None
+        if isinstance(scenarios, list):
+            for sc in scenarios:
+                # Determine player name from DM output
+                pname = sc.get("player_name") or sc.get("player") or sc.get("name")
+                if not pname:
+                    continue
+                inv = next((x for x in self.investigators if x.name == pname), None)
+                if not inv:
+                    continue
+
+                hp_change = sc.get("hp_change")
+                sanity_loss_flag = sc.get("sanity_loss") or sc.get("sanity_loss", False)
+                sanity_loss_amount = None
+
+                # Apply HP change if provided (hp_change is additive delta)
+                if hp_change is not None:
+                    try:
+                        delta = int(hp_change)
+                    except Exception:
+                        try:
+                            delta = int(float(hp_change))
+                        except Exception:
+                            delta = 0
+                    try:
+                        cur_hp = int(inv.get_hit_points())
+                    except Exception:
+                        cur_hp = 0
+                    new_hp = cur_hp + delta
+                    inv.set_hit_points(str(new_hp))
+
+                # If sanity loss indicated, roll d4 (unless amount provided) and deduct
+                if sanity_loss_flag:
+                    if "sanity_loss_amount" in sc and sc.get("sanity_loss_amount") is not None:
+                        try:
+                            sanity_loss_amount = int(sc.get("sanity_loss_amount"))
+                        except Exception:
+                            sanity_loss_amount = None
+
+                    if sanity_loss_amount is None:
+                        # roll a d4 using metacontroller roll
+                        try:
+                            from cthulhu_dm.metacontroller.roll_check import RollDecision
+                        except Exception:
+                            RollDecision = None
+
+                        if RollDecision is not None:
+                            decision = RollDecision(should_roll=True, dice="d4")
+                            rr = perform_roll(decision)
+                            sanity_loss_amount = rr.value if rr and rr.performed else 0
+                        else:
+                            sanity_loss_amount = 0
+
+                    try:
+                        cur_sanity = int(inv.get_sanity())
+                    except Exception:
+                        cur_sanity = 0
+                    inv.set_sanity(str(max(0, cur_sanity - int(sanity_loss_amount))))
+
+                applied_changes.append(
+                    {
+                        "player": pname,
+                        "hp_change": hp_change,
+                        "sanity_loss": bool(sanity_loss_flag),
+                        "sanity_loss_amount": sanity_loss_amount,
+                    }
+                )
+
+        output["applied_player_changes"] = applied_changes
+
         # Add a game state node capturing this turn's state and DM output
         self.add_game_state_node(
             actions_per_player=actions_per_player,
             roll_information_per_player=roll_information_per_player,
             dm_output=output,
         )
-        
+
         # Save current game state to disk
         self.save_game_state_to_json()
 
@@ -523,12 +576,12 @@ class GamePipeline:
             )
             # Build minimal player dict: name, occupation, age, hit_points, sanity, luck, action, roll_info, location, dm_narrative
             player_dict = {
-                "name": inv.name,
-                "occupation": inv.occupation,
-                "age": inv.age,
-                "hit_points": inv.hit_points,
-                "sanity": inv.sanity,
-                "luck": inv.luck,
+                "name": inv.get_name() if hasattr(inv, 'get_name') else getattr(inv, 'name', ''),
+                "occupation": inv.get_occupation() if hasattr(inv, 'get_occupation') else getattr(inv, 'occupation', ''),
+                "age": inv.get_age() if hasattr(inv, 'get_age') else getattr(inv, 'age', ''),
+                "hit_points": inv.get_hit_points() if hasattr(inv, 'get_hit_points') else getattr(inv, 'hit_points', ''),
+                "sanity": inv.get_sanity() if hasattr(inv, 'get_sanity') else getattr(inv, 'sanity', ''),
+                "luck": inv.get_luck() if hasattr(inv, 'get_luck') else getattr(inv, 'luck', ''),
                 "player_location": self.current_node_id,  # Each player has their own location
             }
             # Include assigned role if present
@@ -772,8 +825,7 @@ def main():
                 print("Roll decision: ", roll_decision)
                 print("Action: ", act)
                 base_player = investigator_to_dict(inv, roll_information=None)
-                suggested = pipeline._get_suggested_actions_for_player(name)
-                context = pipeline._build_controller_context(base_player, suggested_actions=suggested)
+                context = pipeline._build_controller_context(base_player)
                 if roll_decision.should_roll and not roll_decision.action_denied:
                     chosen_skill = roll_decision.skill_or_stat or "Unspecified"
                     print(f"Skill chosen: {chosen_skill}")
@@ -798,9 +850,8 @@ def main():
                     if act is None:
                         continue
 
-                    # Roll check (same as voice path; include DM suggested_actions for this player)
-                    suggested = pipeline._get_suggested_actions_for_player(name)
-                    context = pipeline._build_controller_context(base_player, suggested_actions=suggested)
+                    # Roll check (same as voice path)
+                    context = pipeline._build_controller_context(base_player)
                     try:
                         roll_decision = pipeline.roll_module.decide(act, context=context)
                     except Exception as exc:
@@ -830,10 +881,9 @@ def main():
             actions_per_player=actions,
             roll_information_per_player=roll_info,
         )
-        pipeline.last_dm_result = result
         print(json.dumps(result, indent=2))
 
-        # pipeline.narrate(result)
+        pipeline.narrate(result)
 
 
 if __name__ == "__main__":
