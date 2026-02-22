@@ -27,6 +27,7 @@ from cthulhu_dm.metacontroller.roll_check import RollDecision, RollModule
 from cthulhu_dm.metacontroller import ControllerContext, MetaController, SafetyError, SafetyModule
 from cthulhu_dm.dungeon_master.dungeon_master import DungeonMaster
 from cthulhu_dm.dungeon_master import validator as dm_validator
+from cthulhu_dm.dungeon_master.tension import GeminiTensionLLM, TensionRuntime, TensionUpdate
 from cthulhu_dm.voice_input import collect_single_player_action
 from cthulhu_dm.narration import speak_dm_output
 
@@ -46,6 +47,9 @@ DEFAULT_CONFIG = str(_PROJECT_ROOT / "config.yaml")
 DEFAULT_PDF = str(_DATA_DIR / "Input.txt")
 DEFAULT_GRAPH_JSON = str(_DATA_DIR / "state_action_graph.json")
 DEFAULT_CHARACTERS = str(_DATA_DIR / "initial_character_states.json")
+
+# When True, skip interactive prompts and assign fixed test players: Trisha=1, Raj=2, Khooshrin=3, Tejas=4
+IS_TEST = True
 
 
 class GamePipeline:
@@ -103,6 +107,7 @@ class GamePipeline:
         self._load_investigators()
         self._init_dungeon_master()
         self._init_meta_controller()
+        self._init_tension_runtime()
 
     def _load_graph(self) -> None:
         """Load state-action graph from JSON."""
@@ -154,6 +159,57 @@ class GamePipeline:
             config_path=self.config_path,
             state_action_graph=self.graph,
         )
+
+    def _init_tension_runtime(self) -> None:
+        """Initialize background tension director (non-blocking LLM updates one JSON file)."""
+        tension_path = Path(__file__).resolve().parent / "tension.json"
+        llm = GeminiTensionLLM(config_path=self.config_path)
+        self.tension_runtime = TensionRuntime(str(tension_path), llm)
+        self.tension_runtime.start()
+
+    def _submit_tension_update(
+        self,
+        roll_information_per_player: Optional[List[Optional[Dict[str, Any]]]] = None,
+    ) -> None:
+        """Submit a tension snapshot to the background worker (non-blocking)."""
+        roll_information_per_player = roll_information_per_player or []
+        failures = 0
+        for ri in roll_information_per_player:
+            if not ri or not isinstance(ri, dict):
+                continue
+            if ri.get("success") is False:
+                failures += 1
+            elif ri.get("success_level") in ("failure", "fumble"):
+                failures += 1
+        sanity_low = False
+        for inv in self.investigators:
+            try:
+                s = int(inv.get_sanity() if hasattr(inv, "get_sanity") else getattr(inv, "sanity", 99))
+                if s <= 30:
+                    sanity_low = True
+                    break
+            except (TypeError, ValueError):
+                pass
+        next_states = [
+            {"state_id": e.get("target"), "action": e.get("action", "")}
+            for e in self.edges_from.get(self.current_node_id or "", [])
+        ]
+        recent = self.game_state_nodes[-3:]
+        recent_turns = [
+            {
+                "turn_number": n.get("turn_number"),
+                "state_action_graph_node": n.get("state_action_graph_node"),
+            }
+            for n in recent
+        ]
+        update = TensionUpdate(
+            turn_number=len(self.game_state_nodes),
+            node_id=self.current_node_id or "",
+            next_states=next_states,
+            recent_turns=recent_turns,
+            player_signals={"failures": failures, "sanity_low": sanity_low},
+        )
+        self.tension_runtime.submit(update)
 
     def _build_controller_context(self, player_dict: Dict[str, Any]) -> ControllerContext:
         """Build ControllerContext for safety check from a single player's data."""
@@ -356,17 +412,21 @@ class GamePipeline:
                 )
             )
 
+        game_info = {
+            "current_tension": self.current_tension,
+            "current_mood": self.current_mood,
+            "current_game_graph": {
+                "current_node": self.current_node_id,
+                "visited_nodes": self.visited_nodes,
+            },
+        }
+        tension_feedback = (self.tension_runtime.latest_feedback() or "").strip()
+        if tension_feedback:
+            game_info["tension_directive"] = tension_feedback
         return {
             "players": players,
             "current_state": self.get_current_state_dict(),
-            "game_info": {
-                "current_tension": self.current_tension,
-                "current_mood": self.current_mood,
-                "current_game_graph": {
-                    "current_node": self.current_node_id,
-                    "visited_nodes": self.visited_nodes,
-                },
-            },
+            "game_info": game_info,
             "previous_game_states": self.game_state_nodes[-5:],  # Last 5 game state nodes for context
         }
 
@@ -533,6 +593,9 @@ class GamePipeline:
 
         # Save current game state to disk
         self.save_game_state_to_json()
+
+        # Non-blocking: send snapshot to tension director (runs after DM + validator)
+        self._submit_tension_update(roll_information_per_player)
 
         return output
 
@@ -714,38 +777,53 @@ class GamePipeline:
             "marine_biologist": "Marine Biologist",
             "artist": "Artist",
         }
-        
+
+        # IS_TEST: fixed assignments — Trisha=1, Raj=2, Khooshrin=3, Tejas=4 (role number = player number)
+        if IS_TEST:
+            test_assignments = [
+                ("Trisha", 1),   # role 1 = Antiques Dealer
+                ("Khooshrin", 2),     # role 2 = Bureau Agent
+                ("Raj", 3),  # role 3 = Marine Biologist
+                ("Tejas", 4),   # role 4 = Artist
+            ]
+            name_role_pairs = [(name, role_num - 1) for name, role_num in test_assignments[:num_players]]
+        else:
+            name_role_pairs = None
+
         new_investigators = []
-        assigned_roles = set()  # Track which roles have been assigned
-        
-        print(f"Starting interactive setup for {num_players} players.")
-        print("\nAvailable roles:")
-        for idx, c in enumerate(chars):
-            print(f"  {idx + 1}. {c.get('title')}: {c.get('description', '')}")
+        assigned_roles: set[int] = set()
+
+        if not IS_TEST:
+            print(f"Starting interactive setup for {num_players} players.")
+            print("\nAvailable roles:")
+            for idx, c in enumerate(chars):
+                print(f"  {idx + 1}. {c.get('title')}: {c.get('description', '')}")
 
         for i in range(1, num_players + 1):
-            name = input(f"\nEnter name for Player {i}: ").strip() or f"Player{i}"
-            
-            # Ask player to choose a role by integer
-            while True:
-                try:
-                    role_choice = input(f"  {name}, choose your role (1-{len(chars)}): ").strip()
-                    role_idx = int(role_choice) - 1
-                    if role_idx < 0 or role_idx >= len(chars):
-                        print(f"  Invalid choice. Please enter a number between 1 and {len(chars)}.")
-                        continue
-                    if role_idx in assigned_roles:
-                        role_title = chars[role_idx].get('title', f'Role {role_idx + 1}')
-                        print(f"  {role_title} is already taken. Please choose another.")
-                        continue
-                    # Valid and unique choice
-                    assigned_roles.add(role_idx)
-                    chosen_role = chars[role_idx]
-                    break
-                except ValueError:
-                    print(f"  Please enter a valid integer.")
-            
-            # Map role_id to occupation and load the appropriate investigator template
+            if name_role_pairs is not None:
+                name, role_idx = name_role_pairs[i - 1]
+                chosen_role = chars[role_idx]
+                assigned_roles.add(role_idx)
+            else:
+                name = input(f"\nEnter name for Player {i}: ").strip() or f"Player{i}"
+                # Ask player to choose a role by integer
+                while True:
+                    try:
+                        role_choice = input(f"  {name}, choose your role (1-{len(chars)}): ").strip()
+                        role_idx = int(role_choice) - 1
+                        if role_idx < 0 or role_idx >= len(chars):
+                            print(f"  Invalid choice. Please enter a number between 1 and {len(chars)}.")
+                            continue
+                        if role_idx in assigned_roles:
+                            role_title = chars[role_idx].get('title', f'Role {role_idx + 1}')
+                            print(f"  {role_title} is already taken. Please choose another.")
+                            continue
+                        assigned_roles.add(role_idx)
+                        chosen_role = chars[role_idx]
+                        break
+                    except ValueError:
+                        print(f"  Please enter a valid integer.")
+
             role_id = chosen_role.get('id')
             occupation = role_to_occupation.get(role_id)
             if occupation:
@@ -757,8 +835,7 @@ class GamePipeline:
             else:
                 print(f"  Warning: No occupation mapping for role '{role_id}'. Using first available.")
                 template = InvestigatorFactory.get_all()[0]
-            
-            # Perform an automated luck roll using the metacontroller roll.perform_roll
+
             decision = RollDecision(should_roll=True, dice="d100")
             rr: RollResult = perform_roll(decision)
             roll = rr.value if rr and rr.performed else 0
@@ -766,14 +843,14 @@ class GamePipeline:
             inv = copy.deepcopy(template)
             inv.name = name
             inv.luck = str(roll)
-            # Attach the chosen role to this investigator
             setattr(inv, 'assigned_role', {
                 'id': chosen_role.get('id'),
                 'title': chosen_role.get('title'),
                 'description': chosen_role.get('description')
             })
-            
-            print(f"  Luck roll: {roll}")
+
+            if not IS_TEST:
+                print(f"  Luck roll: {roll}")
             new_investigators.append(inv)
 
         self.investigators = new_investigators

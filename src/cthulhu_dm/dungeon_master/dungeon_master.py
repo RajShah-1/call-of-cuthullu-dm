@@ -93,6 +93,8 @@ GAME CONTEXT:
         if game_info:
             prompt += f"- Current Tension Level: {game_info.get('current_tension', 'Unknown')}\n"
             prompt += f"- Current Mood: {game_info.get('current_mood', 'Unknown')}\n"
+            if game_info.get("tension_directive"):
+                prompt += f"- Tension directive (follow this beat): {game_info['tension_directive']}\n"
             prompt += f"- Current Game Graph State: {json.dumps(game_info.get('current_game_graph', {}), indent=2)}\n\n"
         
         # Add current state information
