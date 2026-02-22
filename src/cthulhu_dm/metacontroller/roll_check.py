@@ -203,12 +203,12 @@ class RollModule:
             lines.append(f"Current state id: {state_checker.current_location_id or 'unknown'}.")
 
         # Investigator skills (full list) — only these may be used for ROLL Skill:
-        # skills = ui.get("skills") or {}
-        # if isinstance(skills, dict) and skills:
-        #     skill_list = [f"{k}:{v.get('regular', v)}" for k, v in skills.items()]
-        #     lines.append("Investigator's skills (name: regular %): " + ", ".join(skill_list))
-        # else:
-        #     lines.append("Investigator's skills: none")
+        skills = ui.get("skills") or {}
+        if isinstance(skills, dict) and skills:
+            skill_list = [f"{k}:{v.get('regular', v)}" for k, v in skills.items()]
+            lines.append("Investigator's skills (name: regular %): " + ", ".join(skill_list))
+        else:
+            lines.append("Investigator's skills: none")
 
         # Characteristics — use when no skill in superset matches (e.g. STR, DEX, INT, CON, APP, POW, SIZ, EDU)
         characteristics = ui.get("characteristics") or {}
@@ -226,7 +226,8 @@ class RollModule:
         context: ControllerContext | None = None,
     ) -> RollDecision:
         """
-        Decide whether to roll and what dice dimension based on user prompt,
+        Decide whether to roll and what dice dimension based on user prompt, Not every action requires a roll; if the action is purely narrative or doesn't have a meaningful uncertainty, return should_roll=False. Use user_prompt, user_info from context or init, and state_action_graph from context or init to make the decision. If the LLM suggests rolling but the required skill is in the ground truth set of valid skills and not in the investigator's skills from user_info, return should_roll=False with action_denied=True. This ensures we don't call for rolls that are doomed to fail due to missing skills. The response from the LLM must be strictly one of: "NO_ROLL", "ROLL: d100\nSkill: <skill name>", "ROLL: d6\nCharacteristic: <char name>", or "DENY: <reason>". Raise RollError on any parsing issues or unexpected formats.
+        But if this is not a very specific skill-based action and the investigator doesn't have the skill, consider whether a characteristic-based roll would be appropriate before denying. For example, if the action is "dodge out of the way" and the investigator doesn't have a specific "Dodge" skill but has a decent DEX characteristic, it might be better to call for a "ROLL: d100\nCharacteristic: DEX" instead of denying outright. Use the context of the action and the investigator's stats to make a nuanced decision. Always ensure that rolls are only called for when there's meaningful uncertainty and potential for failure, and avoid rolling for purely narrative actions or those that should succeed automatically. Use the LLM to interpret the player's intent and the context, but apply grounding checks against the investigator's actual skills and characteristics to ensure the roll decision is valid.
         user_info, and state_action_graph. Uses the same OpenRouter model as safety.py.
         Raises RollError on failure.
         """

@@ -30,7 +30,7 @@ class DungeonMaster:
         self.pdf_path = pdf_path
         self.api_key = self._load_api_key()
         self.client = genai.Client(api_key=self.api_key)
-        self.model_name = "gemini-3-flash-preview"
+        self.model_name = "gemini-3-flash-preview"#gemini-3-flash"  # or "gemini-2.5-flash" for faster responses
         self.rulebook_content = self._extract_rulebook_text()
     
     def _load_api_key(self) -> str:
@@ -93,8 +93,8 @@ GAME CONTEXT:
         if game_info:
             prompt += f"- Current Tension Level: {game_info.get('current_tension', 'Unknown')}\n"
             prompt += f"- Current Mood: {game_info.get('current_mood', 'Unknown')}\n"
-            if game_info.get("tension_directive"):
-                prompt += f"- Tension directive (follow this beat): {game_info['tension_directive']}\n"
+            # if game_info.get("tension_directive"):
+            #     prompt += f"- Tension directive (follow this beat): {game_info['tension_directive']}\n"
             prompt += f"- Current Game Graph State: {json.dumps(game_info.get('current_game_graph', {}), indent=2)}\n\n"
         
         # Add current state information
@@ -219,15 +219,21 @@ Generate a next scenario/narrative for EACH player character that:
 14. while suggesting changes in sanity, be mindfull to only have a loss if the player is currently in a situation that would cause sanity loss according to the rules (e.g. witnessing a horrific scene, encountering a monster, or experiencing a supernatural event). Do not suggest sanity loss for mundane actions or situations that do not meet the criteria for sanity loss in the rulebook.
 - Any clues, NPCs, or environmental elements that become relevant based on the player's role, skills and rolls. Do not give any information about the game world that is not relevant to the player's role, skills and rolls.
 - How this scenario connects to the state-action graph
+- Dont be stuck in the first few nodes of the graph. If players are repeatedly in the same node or not progressing, introduce a forcing event that pushes them toward one of the next states.
 
 OUTPUT FORMAT:
 Return a JSON object with this structure:
 {
+    "start_combat_scenario": false,
+    "combat_setup": {
+        "enemy_type": "youngling",
+        "enemy_count": 0,
+        "reason": "short reason or empty"
+    },
         "scenarios": [
         {
             "player_name": "Player Name",
-            "narrative": "What happens next for this character...",
-            "narrative_drive": "What SPECIFIC event, threat, or clue is introduced right now to force the player to take a meaningful new action?",
+            "narrative": "What happens next for this character...What SPECIFIC event, threat, or clue is introduced right now to force the player to take a meaningful new action? This is all the narrative you return for this character, so make it count. Be specific and descriptive. Do not say 'the player sees a clue' without describing what the clue is and where it is. If the player is in danger, describe the threat in detail. If the player has just made an important discovery, describe it vividly and explain how it changes their understanding of the world. This narrative should be directly tied to the player's current action and recent rolls to create a personalized experience that feels responsive to their choices and the dice outcomes. AWLAYS mention where they end up after this narrative (e.g. 'The player flees to the lighthouse basement, pursued by the cultist. or washes ashore after a failed roll')",
             "suggested_actions": ["action 1", "action 2", "action 3"],
             "suggested_next_node": "state_id or null",  # Recommended next node in state-action graph for this player based on narrative
             "relevant_clues": ["clue 1", "clue 2"],
@@ -238,7 +244,7 @@ Return a JSON object with this structure:
             "mood_shift": "description of mood change if any",
             "hp_change": 0,                     # integer: positive or negative delta to apply to HP
             "sanity_loss": false,               # boolean: whether sanity should be deducted
-            "sanity_loss_amount": null          # integer or null: if provided, exact points to deduct; otherwise environment will roll d4
+            "sanity_loss_amount": null          # integer or null: if provided, exact points to deduct; otherwise environment will roll d4 #only d4 if is is a big sanity loss event
         }
     ],
   "game_state_update": {
@@ -284,9 +290,9 @@ IMPORTANT: Ensure all scenarios are valid according to the game rules and respec
         if self.rulebook_content:
             full_prompt = f"""{base_prompt}
 
-COMPLETE RULEBOOK CONTEXT:[
+COMPLETE RULEBOOK CONTEXT:
 {self.rulebook_content}
-]
+
 Please ensure your generated scenarios comply with this complete rulebook context."""
         else:
             full_prompt = base_prompt
@@ -306,8 +312,10 @@ Please ensure your generated scenarios comply with this complete rulebook contex
             )
 
             # Save full prompt for debugging
-            with open("debug_full_prompt.txt", "w", encoding="utf-8") as f:
-                f.write(full_prompt)
+            debug_dir = Path(__file__).resolve().parent / "debug_queries"
+            debug_dir.mkdir(parents=True, exist_ok=True)
+            prompt_path = debug_dir / "latest_dm_full_prompt.txt"
+            prompt_path.write_text(full_prompt, encoding="utf-8")
             
             # Parse response
             scenarios_data = json.loads(response.text)

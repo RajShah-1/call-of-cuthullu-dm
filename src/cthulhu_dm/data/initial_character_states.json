@@ -43,7 +43,7 @@
         "Psychology": { "regular": "10", "hard": "5", "critical_extreme": "2" },
         "Spot Hidden": { "regular": "50", "hard": "25", "critical_extreme": "10" },
         "Stealth": { "regular": "20", "hard": "10", "critical_extreme": "4" },
-        "Swim": { "regular": "30", "hard": "15", "critical_extreme": "6" },
+        "Swim": { "regular": "70", "hard": "15", "critical_extreme": "6" },
         "Throw": { "regular": "20", "hard": "10", "critical_extreme": "4" }
       },
       "weapons": [
@@ -109,7 +109,7 @@
         "Psychology": { "regular": "50", "hard": "25", "critical_extreme": "10" },
         "Spot Hidden": { "regular": "55", "hard": "27", "critical_extreme": "11" },
         "Stealth": { "regular": "20", "hard": "10", "critical_extreme": "4" },
-        "Swim": { "regular": "20", "hard": "10", "critical_extreme": "4" },
+        "Swim": { "regular": "60", "hard": "10", "critical_extreme": "4" },
         "Throw": { "regular": "20", "hard": "10", "critical_extreme": "4" }
       },
       "traits": "Flamboyant and slightly eccentric, but nobody's fool.",
@@ -162,7 +162,7 @@
         "Psychology": { "regular": "10", "hard": "5", "critical_extreme": "2" },
         "Spot Hidden": { "regular": "65", "hard": "32", "critical_extreme": "13" },
         "Stealth": { "regular": "50", "hard": "25", "critical_extreme": "10" },
-        "Swim": { "regular": "20", "hard": "10", "critical_extreme": "4" },
+        "Swim": { "regular": "70", "hard": "10", "critical_extreme": "4" },
         "Throw": { "regular": "20", "hard": "10", "critical_extreme": "4" },
         "Track": { "regular": "40", "hard": "20", "critical_extreme": "8" }
       },
@@ -240,7 +240,7 @@
         "Science (Zoology)": { "regular": "60", "hard": "30", "critical_extreme": "12" },
         "Spot Hidden": { "regular": "60", "hard": "30", "critical_extreme": "12" },
         "Stealth": { "regular": "40", "hard": "20", "critical_extreme": "8" },
-        "Swim": { "regular": "50", "hard": "25", "critical_extreme": "10" },
+        "Swim": { "regular": "80", "hard": "25", "critical_extreme": "10" },
         "Throw": { "regular": "20", "hard": "10", "critical_extreme": "4" }
       },
       "weapons": [
