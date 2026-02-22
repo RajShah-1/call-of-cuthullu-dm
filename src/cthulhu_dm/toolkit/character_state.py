@@ -275,6 +275,20 @@ def investigator_to_dict(
         k: {"regular": v.regular, "hard": v.hard, "critical_extreme": v.critical_extreme}
         for k, v in inv.skills.items()
     }
+    weapons = [
+        {
+            "name": w.name,
+            "regular": w.regular,
+            "hard": w.hard,
+            "extreme": w.extreme,
+            "damage": w.damage,
+            "range": w.range,
+            "attacks": w.attacks,
+            "ammo": w.ammo,
+            "malf": w.malf,
+        }
+        for w in inv.weapons
+    ]
     d = {
         "name": inv.name,
         "occupation": inv.occupation,
@@ -284,6 +298,8 @@ def investigator_to_dict(
         "luck": inv.luck,
         "characteristics": characteristics,
         "skills": skills,
+        "weapons": weapons,
+        "gear_and_possessions": inv.gear_and_possessions or "",
         "backstory": inv.backstory or "",
         "traits": inv.traits or "",
     }

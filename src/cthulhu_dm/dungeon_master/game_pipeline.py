@@ -22,6 +22,7 @@ if str(_src_dir) not in sys.path:
     sys.path.insert(0, str(_src_dir))
 
 from cthulhu_dm.toolkit.character_state import InvestigatorFactory, investigator_to_dict
+from cthulhu_dm.metacontroller.combat import CombatEngine, CombatRuntimeState
 from cthulhu_dm.metacontroller.roll import perform_roll, RollResult
 from cthulhu_dm.metacontroller.roll_check import RollDecision, RollModule
 from cthulhu_dm.metacontroller import ControllerContext, MetaController, SafetyError, SafetyModule
@@ -98,6 +99,9 @@ class GamePipeline:
         self.investigators: List[Any] = []
         self.dungeon_master: Optional[DungeonMaster] = None
         self.meta_controller: Optional[MetaController] = None
+        self.combat_engine: Optional[CombatEngine] = None
+        self.combat_state: CombatRuntimeState = CombatRuntimeState()
+        self.pending_combat_summary: Optional[str] = None
         
         # Game state tracking: maintains a sequential list of game state nodes
         self.game_state_nodes: List[Dict[str, Any]] = []
@@ -107,6 +111,7 @@ class GamePipeline:
         self._load_investigators()
         self._init_dungeon_master()
         self._init_meta_controller()
+        self._init_combat_engine()
         self._init_tension_runtime()
 
     def _load_graph(self) -> None:
@@ -156,6 +161,13 @@ class GamePipeline:
             state_action_graph=self.graph,
         )
         self.roll_module = RollModule(
+            config_path=self.config_path,
+            state_action_graph=self.graph,
+        )
+
+    def _init_combat_engine(self) -> None:
+        """Initialize combat mode engine (Gemini 2.5 Flash + roll checks)."""
+        self.combat_engine = CombatEngine(
             config_path=self.config_path,
             state_action_graph=self.graph,
         )
@@ -210,6 +222,103 @@ class GamePipeline:
             player_signals={"failures": failures, "sanity_low": sanity_low},
         )
         self.tension_runtime.submit(update)
+
+    def _extract_combat_setup(self, dm_output: Dict[str, Any]) -> tuple[bool, int, str]:
+        if not isinstance(dm_output, dict):
+            return False, 0, ""
+        start = bool(dm_output.get("start_combat_scenario", False))
+        setup = dm_output.get("combat_setup") or {}
+        try:
+            count = int(setup.get("enemy_count", 1) or 1)
+        except Exception:
+            count = 1
+        reason = str(setup.get("reason", "") or "")
+        return start, max(1, count), reason
+
+    def _apply_combat_player_changes(self, per_player: list[dict[str, Any]]) -> None:
+        for item in per_player:
+            pname = item.get("player_name")
+            if not pname:
+                continue
+            inv = next((x for x in self.investigators if x.get_name() == pname), None)
+            if not inv:
+                continue
+
+            hp_change = int(item.get("hp_change", 0) or 0)
+            sanity_change = int(item.get("sanity_change", 0) or 0)
+
+            try:
+                cur_hp = int(inv.get_hit_points())
+            except Exception:
+                cur_hp = 0
+            inv.set_hit_points(str(max(0, cur_hp + hp_change)))
+
+            try:
+                cur_sanity = int(inv.get_sanity())
+            except Exception:
+                cur_sanity = 0
+            inv.set_sanity(str(max(0, cur_sanity + sanity_change)))
+
+    def _run_combat_round(self, actions_per_player: List[str]) -> Dict[str, Any]:
+        if not self.combat_engine:
+            return {
+                "scenarios": [],
+                "combat_error": "Combat engine is not initialized.",
+                "game_state_update": {"suggested_next_state": self.current_node_id},
+            }
+
+        players = [investigator_to_dict(inv) for inv in self.investigators]
+        result = self.combat_engine.resolve_round(
+            self.combat_state,
+            players=players,
+            player_actions=actions_per_player,
+            current_node_id=self.current_node_id,
+            state_action_graph=self.graph,
+        )
+
+        per_player = result.get("per_player") if isinstance(result, dict) else None
+        if isinstance(per_player, list):
+            self._apply_combat_player_changes(per_player)
+
+        combat_over = bool(result.get("combat_over", False)) if isinstance(result, dict) else False
+        if combat_over:
+            self.combat_state.active = False
+            self.pending_combat_summary = str(result.get("round_summary", "Combat ended.") or "Combat ended.")
+
+        scenarios = []
+        if isinstance(per_player, list):
+            for item in per_player:
+                scenarios.append(
+                    {
+                        "player_name": item.get("player_name"),
+                        "narrative": item.get("narrative", ""),
+                        "narrative_drive": item.get("suggested_action", ""),
+                        "suggested_actions": [item.get("suggested_action", "hold position")],
+                        "relevant_clues": [],
+                        "relevant_npcs": ["younglings"],
+                        "environmental_elements": ["combat chaos"],
+                        "graph_connection": "Combat mode active",
+                        "tension_impact": "high",
+                        "mood_shift": "violent and urgent",
+                        "hp_change": item.get("hp_change", 0),
+                        "sanity_loss": (item.get("sanity_change", 0) or 0) < 0,
+                        "sanity_loss_amount": abs(int(item.get("sanity_change", 0) or 0)),
+                    }
+                )
+
+        return {
+            "scenarios": scenarios,
+            "game_state_update": {
+                "suggested_next_state": self.current_node_id,
+                "tension_change": "+1" if not combat_over else "0",
+                "mood_change": "combat" if not combat_over else "post-combat",
+                "ambient_music": "younglings_fight_flight.mp3" if not combat_over else "none",
+                "handout_image": "art_youngling_creature.png" if not combat_over else "none",
+            },
+            "combat_mode": True,
+            "combat_over": combat_over,
+            "combat_resolution": result,
+        }
 
     def _build_controller_context(self, player_dict: Dict[str, Any]) -> ControllerContext:
         """Build ControllerContext for safety check from a single player's data."""
@@ -420,6 +529,9 @@ class GamePipeline:
                 "visited_nodes": self.visited_nodes,
             },
         }
+        if self.pending_combat_summary:
+            game_info["combat_summary"] = self.pending_combat_summary
+            self.pending_combat_summary = None
         tension_feedback = (self.tension_runtime.latest_feedback() or "").strip()
         if tension_feedback:
             game_info["tension_directive"] = tension_feedback
@@ -447,11 +559,38 @@ class GamePipeline:
         Returns:
             Dungeon master output (scenarios, game_state_update, etc.)
         """
+        if self.combat_state.active:
+            output = self._run_combat_round(actions_per_player)
+
+            _save_dir = Path(__file__).resolve().parent
+            _save_dir.mkdir(parents=True, exist_ok=True)
+            (_save_dir / "dm_output.json").write_text(
+                json.dumps(output, indent=2), encoding="utf-8"
+            )
+
+            self.add_game_state_node(
+                actions_per_player=actions_per_player,
+                roll_information_per_player=roll_information_per_player,
+                dm_output=output,
+            )
+            self.save_game_state_to_json()
+            self._submit_tension_update(roll_information_per_player)
+            return output
+
         game_data = self.build_game_data(
             actions_per_player=actions_per_player,
             roll_information_per_player=roll_information_per_player,
         )
         output = self.dungeon_master.process_game_turn(game_data)
+
+        start_combat, enemy_count, reason = self._extract_combat_setup(output)
+        if start_combat and not self.combat_state.active and self.combat_engine:
+            self.combat_state = self.combat_engine.start_combat(
+                enemy_count=enemy_count,
+                reason=reason,
+            )
+            output["combat_mode"] = True
+            output["combat_mode_active_next_turn"] = True
 
         # Save input and output JSONs to the dungeon_master folder
         _save_dir = Path(__file__).resolve().parent
