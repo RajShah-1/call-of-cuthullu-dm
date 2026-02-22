@@ -362,6 +362,21 @@ class GamePipeline:
             }
             for e in edges
         ]
+    
+    def get_player_next_states(self, player_location: str) -> List[Dict[str, Any]]:
+        """Get possible next states (edges) from a specific player's current location."""
+        if not player_location:
+            return []
+        edges = self.edges_from.get(player_location, [])
+        return [
+            {
+                "state_id": e.get("state_id") or e.get("target"),
+                "action": e.get("action", ""),
+                "conditions": e.get("conditions", ""),
+                "probabilistic": e.get("probabilistic", False),
+            }
+            for e in edges
+        ]
 
     def get_current_state_dict(self) -> Dict[str, Any]:
         """Build current_state dict for dungeon master from graph node."""
@@ -435,6 +450,19 @@ class GamePipeline:
             tension_feedback = (self.tension_runtime.latest_feedback() or "").strip()
             if tension_feedback:
                 game_info["tension_directive"] = tension_feedback
+        
+        # Compute per-player suggested_next_state (edges) and attach to each player
+        for i, player_dict in enumerate(players):
+            inv = self.investigators[i]
+            player_location = (
+                getattr(inv, 'player_location', None)
+                or getattr(inv, 'player_node_id', None)
+                or getattr(inv, 'current_node', None)
+                or self.current_node_id
+            )
+            # Get edges from this player's current node
+            player_dict["suggested_next_state"] = self.get_player_next_states(player_location)
+        
         return {
             "players": players,
             "current_state": self.get_current_state_dict(),
@@ -484,7 +512,6 @@ class GamePipeline:
                     current_node_id=self.current_node_id,
                     graph=self.graph,
                 )
-                output["validation"] = validation
 
                 if not validation.get("any_invalid"):
                     # success
@@ -502,12 +529,11 @@ class GamePipeline:
                     "attempt": attempt,
                 }
 
-                output["should_regenerate"] = True
-                output["regenerate_constraints"] = regen_constraints
+                # Don't add these to final output; only use externally for DM re-prompting
 
                 # Save feedback for this attempt
                 (_save_dir / f"dm_validation_feedback_attempt_{attempt}.json").write_text(
-                    json.dumps(output["validation"], indent=2), encoding="utf-8"
+                    json.dumps(validation, indent=2), encoding="utf-8"
                 )
 
                 # Update game_data with regeneration constraints and call DM again
@@ -604,6 +630,13 @@ class GamePipeline:
                         "sanity_loss_amount": sanity_loss_amount,
                     }
                 )
+                
+                # Update player location in state-action graph if suggested_next_node provided
+                suggested_node = sc.get("suggested_next_node")
+                if suggested_node:
+                    # Store player's next node on the investigator object for state tracking
+                    setattr(inv, 'player_node_id', suggested_node)
+                    applied_changes[-1]["location_update"] = suggested_node
 
         output["applied_player_changes"] = applied_changes
 
@@ -688,6 +721,16 @@ class GamePipeline:
                 player_dict["current_action"] = actions_per_player[i]
             if dm_narrative:
                 player_dict["dm_narrative"] = dm_narrative
+            
+            # Add per-player suggested_next_state (edges from this player's current node)
+            player_location = (
+                getattr(inv, 'player_location', None)
+                or getattr(inv, 'player_node_id', None)
+                or getattr(inv, 'current_node', None)
+                or self.current_node_id
+            )
+            player_dict["suggested_next_state"] = self.get_player_next_states(player_location)
+            
             players.append(player_dict)
         
         # Create state node with all relevant information
@@ -729,10 +772,6 @@ class GamePipeline:
         return {
             "total_nodes": len(self.game_state_nodes),
             "nodes": self.game_state_nodes,
-            "metadata": {
-                "current_game_node_id": self.current_node_id,
-                "game_state_node_counter": self.game_state_node_counter,
-            },
         }
 
     def save_game_state_to_json(self, output_path: Optional[str] = None) -> str:
@@ -767,7 +806,8 @@ class GamePipeline:
         
         data = json.loads(path.read_text(encoding="utf-8"))
         self.game_state_nodes = data.get("nodes", [])
-        self.game_state_node_counter = data.get("metadata", {}).get("game_state_node_counter", 0)
+        # Recalculate counter from loaded nodes
+        self.game_state_node_counter = len(self.game_state_nodes)
 
     def run_full_pipeline(
         self,

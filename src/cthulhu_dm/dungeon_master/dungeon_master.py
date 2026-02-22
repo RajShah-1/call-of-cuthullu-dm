@@ -122,6 +122,12 @@ GAME CONTEXT:
             if player.get('current_action'):
                 prompt += f"- Current Action (what they want to do): {player.get('current_action')}\n"
             
+            # Add suggested next states for this player
+            if player.get('suggested_next_state'):
+                next_states = player.get('suggested_next_state', [])
+                if next_states:
+                    prompt += f"- Suggested Next States: {json.dumps(next_states, indent=2)}\n"
+            
             # Add character details
             if player.get('characteristics'):
                 prompt += f"- Key Characteristics: {json.dumps(player.get('characteristics', {}), indent=2)}\n"
@@ -146,6 +152,7 @@ GAME CONTEXT:
                     }
                     # Include each player's minimal info and their per-player node id
                     player_nodes = {}
+                    player_suggested_states = {}
                     for p in n.get("players", []):
                         pd = {
                             "name": p.get("name"),
@@ -157,8 +164,29 @@ GAME CONTEXT:
                         nd["players"].append(pd)
                         # capture the per-player state-action graph node
                         player_nodes[p.get("name")] = p.get("state_action_graph_node") or p.get("player_location")
+                        # capture per-player suggested next states (possible transitions from their location)
+                        if p.get("suggested_next_state"):
+                            player_suggested_states[p.get("name")] = p.get("suggested_next_state")
                     if player_nodes:
                         nd["player_nodes"] = player_nodes
+                    if player_suggested_states:
+                        nd["player_suggested_next_states"] = player_suggested_states
+                    
+                    # Extract per-player narratives from node-level dm_narratives dict (not from player dict)
+                    node_narratives = n.get("dm_narratives", {})
+                    if node_narratives:
+                        truncated_narratives = {}
+                        for pname, narrative in node_narratives.items():
+                            if narrative:
+                                truncated_narratives[pname] = (
+                                    narrative[:300] + "..."
+                                    if len(narrative) > 300
+                                    else narrative
+                                )
+                        if truncated_narratives:
+                            nd["player_narratives"] = truncated_narratives
+                    
+                    # Also include node-level dm_narrative if present
                     dm = n.get("dm_narrative", "")
                     if dm:
                         nd["dm_narrative"] = (dm[:500] + "...") if len(dm) > 500 else dm
@@ -201,6 +229,7 @@ Return a JSON object with this structure:
             "narrative": "What happens next for this character...",
             "narrative_drive": "What SPECIFIC event, threat, or clue is introduced right now to force the player to take a meaningful new action?",
             "suggested_actions": ["action 1", "action 2", "action 3"],
+            "suggested_next_node": "state_id or null",  # Recommended next node in state-action graph for this player based on narrative
             "relevant_clues": ["clue 1", "clue 2"],
             "relevant_npcs": ["NPC 1", "NPC 2"],
             "environmental_elements": ["element 1", "element 2"],
@@ -209,11 +238,10 @@ Return a JSON object with this structure:
             "mood_shift": "description of mood change if any",
             "hp_change": 0,                     # integer: positive or negative delta to apply to HP
             "sanity_loss": false,               # boolean: whether sanity should be deducted
-            "sanity_loss_amount": null          # integer or null: if provided, exact points to deduct; otherwise environment will roll d4 #only d4 if is is a big sanity loss event
+            "sanity_loss_amount": null          # integer or null: if provided, exact points to deduct; otherwise environment will roll d4
         }
     ],
   "game_state_update": {
-    "suggested_next_state": "state_id",
     "tension_change": "+1/-1/0",
     "mood_change": "description",
     "ambient_music": "filename.mp3 or none",
