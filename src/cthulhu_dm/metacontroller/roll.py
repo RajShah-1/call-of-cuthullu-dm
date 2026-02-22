@@ -28,6 +28,8 @@ class RollResult:
         if not self.performed:
             return "No roll performed."
         out = f"Rolled {self.dice}: {self.value}"
+        if self.skill_or_stat:
+            out += f" for {self.skill_or_stat}"
         if self.target is not None:
             out += f" (target {self.target})"
         if self.success_level:

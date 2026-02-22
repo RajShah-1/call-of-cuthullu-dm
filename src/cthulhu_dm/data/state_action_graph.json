@@ -6,20 +6,8 @@
       "player_location": "Rowboat at sea",
       "available_clues": [],
       "possible_events": [
-        "environmental_hazard_wreckage"
-      ],
-      "is_terminal": false
-    },
-    {
-      "id": "investigating_wreckage",
-      "world_state": "Investigators have encountered twisted metal wreckage near the island. Storm conditions worsening.",
-      "player_location": "Near sandbank / Wreckage",
-      "available_clues": [
-        "unmarked_vessel_origins",
-        "lack_of_deterioration_on_metal"
-      ],
-      "possible_events": [
-        "boat_damage_event"
+        "environmental_hazard_wreckage",
+        "north_pier_arrival"
       ],
       "is_terminal": false
     },
@@ -197,21 +185,9 @@
   "edges": [
     {
       "source": "adrift_in_lifeboat",
-      "target": "investigating_wreckage",
-      "action": "successful_know_and_spot_hidden_rolls",
-      "probabilistic": true
-    },
-    {
-      "source": "adrift_in_lifeboat",
       "target": "north_pier_arrival",
-      "action": "successful_pilot_boat_roll",
+      "action": "successful_pilot_boat_roll/successful_navigate_roll/successful_swim_roll",
       "probabilistic": true
-    },
-    {
-      "source": "investigating_wreckage",
-      "target": "north_pier_arrival",
-      "action": "navigate_to_shore",
-      "probabilistic": false
     },
     {
       "source": "north_pier_arrival",

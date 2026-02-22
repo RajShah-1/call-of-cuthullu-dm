@@ -754,6 +754,9 @@ def main():
                 print("Action: ", act)
                 base_player = investigator_to_dict(inv, roll_information=None)
                 context = pipeline._build_controller_context(base_player)
+                if roll_decision.should_roll and not roll_decision.action_denied:
+                    chosen_skill = roll_decision.skill_or_stat or "Unspecified"
+                    print(f"Skill chosen: {chosen_skill}")
                 roll_result = perform_roll(roll_decision, user_info=context.character_state)
                 if roll_result.performed:
                     print("Roll result: ", roll_result)
@@ -786,6 +789,9 @@ def main():
                         reason = roll_decision.deny_reason or "That action is denied."
                         print(f"  [Roll Check] {reason}")
                         continue
+                    if roll_decision.should_roll:
+                        chosen_skill = roll_decision.skill_or_stat or "Unspecified"
+                        print(f"  Skill chosen: {chosen_skill}")
                     roll_result = perform_roll(roll_decision, user_info=context.character_state)
                     if roll_result.performed:
                         print("  Roll result: ", roll_result)
