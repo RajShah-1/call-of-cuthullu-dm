@@ -233,6 +233,7 @@
         "Language (Own) English": { "regular": "70", "hard": "35", "critical_extreme": "14" },
         "Library Use": { "regular": "50", "hard": "25", "critical_extreme": "10" },
         "Listen": { "regular": "20", "hard": "10", "critical_extreme": "4" },
+        "Knife (scalpel)": { "regular": "60", "hard": "22", "critical_extreme": "9" },
         "Pilot (Boat)": { "regular": "40", "hard": "20", "critical_extreme": "8" },
         "Psychology": { "regular": "10", "hard": "5", "critical_extreme": "2" },
         "Science (Biology)": { "regular": "40", "hard": "20", "critical_extreme": "8" },
