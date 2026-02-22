@@ -64,6 +64,7 @@ class GamePipeline:
         graph_path: str = DEFAULT_GRAPH_JSON,
         character_path: Optional[str] = None,
         base_dir: Optional[Path] = None,
+        tension_enabled: bool = True,
     ):
         """
         Initialize the pipeline.
@@ -74,8 +75,10 @@ class GamePipeline:
             graph_path: Path to state_action_graph.json
             character_path: Override for initial_character_states.json (uses InvestigatorFactory default if None)
             base_dir: Base directory for relative paths (default: src/)
+            tension_enabled: If False, tension director is disabled (no background LLM, no directive to DM).
         """
         self.base_dir = Path(base_dir) if base_dir else Path(__file__).parent
+        self.tension_enabled = tension_enabled
         self.config_path = str(Path(config_path) if Path(config_path).is_absolute() else self.base_dir / config_path)
         self.pdf_path = str(Path(pdf_path) if Path(pdf_path).is_absolute() else self.base_dir / pdf_path)
         self.graph_path = str(Path(graph_path) if Path(graph_path).is_absolute() else self.base_dir / graph_path)
@@ -161,7 +164,10 @@ class GamePipeline:
         )
 
     def _init_tension_runtime(self) -> None:
-        """Initialize background tension director (non-blocking LLM updates one JSON file)."""
+        """Initialize background tension director (non-blocking LLM updates one JSON file). Disabled if tension_enabled is False."""
+        if not self.tension_enabled:
+            self.tension_runtime = None
+            return
         tension_path = Path(__file__).resolve().parent / "tension.json"
         llm = GeminiTensionLLM(config_path=self.config_path)
         self.tension_runtime = TensionRuntime(str(tension_path), llm)
@@ -171,7 +177,9 @@ class GamePipeline:
         self,
         roll_information_per_player: Optional[List[Optional[Dict[str, Any]]]] = None,
     ) -> None:
-        """Submit a tension snapshot to the background worker (non-blocking)."""
+        """Submit a tension snapshot to the background worker (non-blocking). No-op if tension disabled."""
+        if not self.tension_enabled or self.tension_runtime is None:
+            return
         roll_information_per_player = roll_information_per_player or []
         failures = 0
         for ri in roll_information_per_player:
@@ -423,9 +431,10 @@ class GamePipeline:
                 "visited_nodes": self.visited_nodes,
             },
         }
-        tension_feedback = (self.tension_runtime.latest_feedback() or "").strip()
-        if tension_feedback:
-            game_info["tension_directive"] = tension_feedback
+        if self.tension_enabled and self.tension_runtime is not None:
+            tension_feedback = (self.tension_runtime.latest_feedback() or "").strip()
+            if tension_feedback:
+                game_info["tension_directive"] = tension_feedback
         return {
             "players": players,
             "current_state": self.get_current_state_dict(),

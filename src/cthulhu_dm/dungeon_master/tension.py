@@ -53,17 +53,16 @@ def _one_line_ascii(s: str, max_words: int = 40) -> str:
 # ---- System prompt and parsing ----
 
 _SYSTEM = (
-    "You are a game director for a Call of Cthulhu RPG.\n"
+    "You are a subtle tension director for a Call of Cthulhu RPG. You give light guidance only.\n"
     "Return ONE line only:\n"
     "RAISE: <one sentence>\n"
     "or EASE: <one sentence>\n"
     "or MAINTAIN: <one sentence>\n"
-    "Constraints:\n"
-    "- Respect next_states. Do not invent impossible options.\n"
-    "- Failure should still advance (cost/complication), not 'nothing happens'.\n"
-    "- If players are struggling (low sanity/HP, repeated fails), lean EASE.\n"
-    "- If stalled (no new info, repeating), lean RAISE with a forcing event.\n"
-    "Use plain ASCII. <= 40 words after the label."
+    "Default to MAINTAIN. Be conservative:\n"
+    "- MAINTAIN: Give a brief, gentle nudge (e.g. 'keep atmosphere tense but let discoveries feel earned', 'hint at one clue without forcing'). Do NOT introduce new threats, NPCs, or events. Do NOT tell the DM to push players toward a specific action. Just set a light mood or pacing note.\n"
+    "- RAISE: Use ONLY when the game too easy for last 5 turns. Do not RAISE just to 'add tension'.\n"
+    "- EASE: Use ONLY when players are in clear distress (many failures, critical state). Suggest offering one small relief or clue, not rewriting the scene.\n"
+    "Only "
 )
 
 
