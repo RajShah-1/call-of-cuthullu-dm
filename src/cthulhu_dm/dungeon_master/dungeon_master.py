@@ -130,6 +130,40 @@ GAME CONTEXT:
             if player.get('backstory'):
                 prompt += f"- Backstory: {player.get('backstory', '')[:200]}...\n"
         
+        # Include previous game states (last 5) for model context if provided
+        prev_states = game_data.get("previous_game_states") if isinstance(game_data, dict) else None
+        if prev_states:
+            try:
+                prompt += "\nPREVIOUS GAME NODES (last 5):\n"
+
+                def _truncate_node(n: dict) -> dict:
+                    nd = {
+                        "node_id": n.get("node_id"),
+                        "turn_number": n.get("turn_number"),
+                        "state_action_graph_node": n.get("state_action_graph_node"),
+                        "players": [],
+                    }
+                    for p in n.get("players", []):
+                        pd = {
+                            "name": p.get("name"),
+                            "occupation": p.get("occupation"),
+                            "hit_points": p.get("hit_points"),
+                            "sanity": p.get("sanity"),
+                            "current_action": p.get("current_action"),
+                        }
+                        nd["players"].append(pd)
+                    dm = n.get("dm_narrative", "")
+                    if dm:
+                        nd["dm_narrative"] = (dm[:500] + "...") if len(dm) > 500 else dm
+                    return nd
+
+                safe_prev = [_truncate_node(n) for n in prev_states]
+                prompt += json.dumps(safe_prev, indent=2)
+                prompt += "\n\n"
+            except Exception:
+                # If anything goes wrong, skip adding previous states rather than breaking prompt construction
+                pass
+
         prompt += """
 \nTASK:
 Generate a next scenario/narrative for EACH player character that:
@@ -179,17 +213,18 @@ Return a JSON object with this structure:
   }
 }
 
-            # If regeneration constraints are provided (from validator), include them
-            regen = game_data.get("regenerate_constraints") if isinstance(game_data, dict) else None
-            if regen:
-                prompt += "\nREGENERATION CONSTRAINTS:\n"
-                allowed = regen.get("allowed_nodes_within_2_hops")
-                if allowed:
-                    prompt += f"- Only suggest transitions to these nodes (or closer): {allowed}\n"
-                if regen.get("message"):
-                    prompt += f"- Note: {regen.get('message')}\n"
 IMPORTANT: Ensure all scenarios are valid according to the game rules and respect the constraints of the state-action graph.
 """
+        
+        # If regeneration constraints are provided (from validator), include them
+        regen = game_data.get("regenerate_constraints") if isinstance(game_data, dict) else None
+        if regen:
+            prompt += "\nREGENERATION CONSTRAINTS:\n"
+            allowed = regen.get("allowed_nodes_within_2_hops")
+            if allowed:
+                prompt += f"- Only suggest transitions to these nodes (or closer): {allowed}\n"
+            if regen.get("message"):
+                prompt += f"- Note: {regen.get('message')}\n"
         
         return prompt
     
@@ -233,6 +268,10 @@ Please ensure your generated scenarios comply with this complete rulebook contex
                 ),
                 contents=[full_prompt]
             )
+
+            # Save full prompt for debugging
+            with open("debug_full_prompt.txt", "w", encoding="utf-8") as f:
+                f.write(full_prompt)
             
             # Parse response
             scenarios_data = json.loads(response.text)

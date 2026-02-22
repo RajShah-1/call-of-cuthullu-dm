@@ -883,7 +883,7 @@ def main():
         )
         print(json.dumps(result, indent=2))
 
-        pipeline.narrate(result)
+        # pipeline.narrate(result)
 
 
 if __name__ == "__main__":
