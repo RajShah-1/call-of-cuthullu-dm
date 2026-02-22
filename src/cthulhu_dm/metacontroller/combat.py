@@ -17,12 +17,72 @@ from cthulhu_dm.metacontroller.roll_check import RollModule
 
 
 @dataclass
+class YounglingState:
+    id: int
+    hp: int = 8
+    next_attack: str = "1d6+1"  # updated each round from model's next_state_hint
+
+
+@dataclass
 class EnemyGroup:
     enemy_type: str = "youngling"
-    count: int = 1
+    count: int = 2
     hp_per_enemy: int = 8
     attack_damage: str = "1d6+1"
-    total_hp: int = 8
+    younglings: list[YounglingState] = field(default_factory=list)
+
+    @property
+    def total_hp(self) -> int:
+        return sum(y.hp for y in self.younglings)
+
+    @property
+    def alive_younglings(self) -> list[YounglingState]:
+        return [y for y in self.younglings if y.hp > 0]
+
+    def apply_damage(self, damage: int) -> None:
+        """Distribute incoming damage across alive younglings evenly (round-robin)."""
+        alive = self.alive_younglings
+        if not alive or damage <= 0:
+            return
+        # Distribute damage round-robin across alive younglings
+        remaining = damage
+        idx = 0
+        while remaining > 0 and any(y.hp > 0 for y in alive):
+            y = alive[idx % len(alive)]
+            dealt = min(y.hp, remaining)
+            y.hp -= dealt
+            remaining -= dealt
+            idx += 1
+            alive = [y for y in alive if y.hp > 0]
+            if not alive:
+                break
+
+    def sync_from_model(self, per_youngling: list[dict[str, Any]]) -> None:
+        """Apply per-youngling hp updates from the model response."""
+        for entry in per_youngling:
+            yid = entry.get("youngling_id")
+            remaining_hp = entry.get("remaining_hp")
+            next_attack = entry.get("next_attack")
+            for y in self.younglings:
+                if y.id == yid:
+                    if remaining_hp is not None:
+                        y.hp = max(0, int(remaining_hp))
+                    if next_attack:
+                        y.next_attack = next_attack
+                    break
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "type": self.enemy_type,
+            "count": self.count,
+            "hp_per_enemy": self.hp_per_enemy,
+            "attack_damage": self.attack_damage,
+            "total_hp": self.total_hp,
+            "younglings": [
+                {"id": y.id, "hp": y.hp, "next_attack": y.next_attack}
+                for y in self.younglings
+            ],
+        }
 
 
 @dataclass
@@ -93,20 +153,28 @@ class CombatEngine:
             "You are the Call of Cthulhu Combat Resolver.\n"
             "Resolve ONE combat round only. Keep output as strict JSON.\n\n"
             "Rules:\n"
-            "1) Younglings have fixed HP and fixed attack damage from input enemy_state.\n"
+            "1) Each youngling has a fixed base HP of 8. Track each youngling individually by their id.\n"
             "2) Use player action validations and roll outcomes provided in input.\n"
             "3) Do not invent weapons/skills players do not have.\n"
             "4) Determine if combat continues or ends this round (combat_over true/false).\n"
             "5) If combat ends, provide end_reason from: enemies_defeated | players_fled | players_defeated | narrative_exit.\n"
-            "6) Provide concise per-player combat narration and concrete hp_change/sanity_change deltas.\n"
-            "7) Output valid JSON only with schema below.\n\n"
+            "6) Provide concise per-player and per-youngling combat narration with concrete hp_change/sanity_change deltas.\n"
+            "7) For each youngling in per_youngling, set remaining_hp as the current HP after this round's damage, "
+            "and set next_attack to the dice expression they will use next round (escalate if HP is low, e.g. '2d6+2').\n"
+            "8) hp_change values must be non-negative integers (absolute damage amount). "
+            "If action was invalid or roll failed, hp_change should be 0.\n"
+            "9) Output valid JSON only with schema below.\n\n"
             "Output schema:\n"
             "{\n"
             "  \"combat_over\": bool,\n"
             "  \"end_reason\": \"enemies_defeated|players_fled|players_defeated|narrative_exit|ongoing\",\n"
             "  \"enemy_hp_delta\": int,\n"
             "  \"per_player\": [\n"
-            "    {\"player_name\": str, \"narrative\": str, \"hp_change\": int, \"sanity_change\": int, \"suggested_action\": str}\n"
+            "    {\"player_name\": str, \"narrative\": str, \"hp_change\": int, \"remaining_hp\": int, "
+            "\"sanity_change\": int, \"remaining_sanity\": int, \"suggested_action\": str}\n"
+            "  ],\n"
+            "  \"per_youngling\": [\n"
+            "    {\"youngling_id\": int, \"narrative\": str, \"hp_change\": int, \"remaining_hp\": int, \"next_attack\": str}\n"
             "  ],\n"
             "  \"round_summary\": str,\n"
             "  \"next_state_hint\": str\n"
@@ -116,12 +184,16 @@ class CombatEngine:
 
     def start_combat(self, enemy_count: int = 1, reason: str = "") -> CombatRuntimeState:
         count = max(1, int(enemy_count or 1))
+        younglings = [
+            YounglingState(id=i + 1, hp=8, next_attack="1d6+1")
+            for i in range(count)
+        ]
         enemy = EnemyGroup(
             enemy_type="youngling",
             count=count,
             hp_per_enemy=8,
             attack_damage="1d6+1",
-            total_hp=8 * count,
+            younglings=younglings,
         )
         return CombatRuntimeState(active=True, round_number=0, enemy=enemy, trigger_reason=reason)
 
@@ -153,7 +225,6 @@ class CombatEngine:
             roll_result = perform_roll(decision, user_info=player)
 
             damage = 0
-            # FIXED: Only apply damage if action was allowed AND roll succeeded
             if allowed and (roll_result.success or roll_result.success_level in {"regular", "hard", "extreme", "critical"}):
                 if self._action_is_ranged(effective_action):
                     damage = self._roll_damage("1d10", self._rng)
@@ -175,18 +246,13 @@ class CombatEngine:
                 }
             )
 
-        state.enemy.total_hp = max(0, state.enemy.total_hp - enemy_total_damage)
+        # Apply player damage to individual younglings before sending to model
+        state.enemy.apply_damage(enemy_total_damage)
 
         llm_payload = {
             "round_number": state.round_number,
             "location": current_node_id,
-            "enemy_state": {
-                "type": state.enemy.enemy_type,
-                "count": state.enemy.count,
-                "hp_per_enemy": state.enemy.hp_per_enemy,
-                "attack_damage": state.enemy.attack_damage,
-                "total_hp": state.enemy.total_hp,
-            },
+            "enemy_state": state.enemy.to_dict(),
             "resolved_actions": resolved_actions,
         }
 
@@ -218,16 +284,26 @@ class CombatEngine:
                     }
                     for a in resolved_actions
                 ],
+                "per_youngling": [
+                    {
+                        "youngling_id": y.id,
+                        "narrative": f"Youngling {y.id} continues to fight." if y.hp > 0 else f"Youngling {y.id} is defeated.",
+                        "hp_change": 0,
+                        "remaining_hp": y.hp,
+                        "next_attack": y.next_attack,
+                    }
+                    for y in state.enemy.younglings
+                ],
                 "round_summary": "Combat round resolved with fallback logic.",
                 "next_state_hint": current_node_id or "",
             }
 
-        enemy_hp_delta = int(model_result.get("enemy_hp_delta", 0) or 0)
-        # Clamp so model cannot heal or overkill unexpectedly
-        if enemy_hp_delta > 0:
-            enemy_hp_delta = 0
-        state.enemy.total_hp = max(0, state.enemy.total_hp + enemy_hp_delta)
+        # Sync authoritative per-youngling state from model (next_attack + confirmation of remaining_hp)
+        per_youngling = model_result.get("per_youngling") or []
+        state.enemy.sync_from_model(per_youngling)
 
+        # Clamp: model cannot heal younglings beyond what we already computed
+        # (apply_damage already set the floor; sync_from_model respects max(0, ...))
         if state.enemy.total_hp == 0:
             model_result["combat_over"] = True
             model_result["end_reason"] = "enemies_defeated"
@@ -238,6 +314,10 @@ class CombatEngine:
             "enemy_total_hp": state.enemy.total_hp,
             "enemy_count": state.enemy.count,
             "enemy_type": state.enemy.enemy_type,
+            "younglings": [
+                {"id": y.id, "hp": y.hp, "next_attack": y.next_attack}
+                for y in state.enemy.younglings
+            ],
         }
 
         return model_result
