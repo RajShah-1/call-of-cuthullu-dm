@@ -210,7 +210,7 @@ class SafetyModule:
             state_block = state_checker.format_state_context_for_prompt()
             system_content += f"\n\n--- Current narrative state (from state-action graph and investigator sheet) ---\n{state_block}\n---"
             human_parts.append(
-                "Consider whether the action is possible from the current location and matches one of the valid transitions."
+                "Consider whether the action is possible from the current location."
             )
         
         # Include game history for logical consistency checks
