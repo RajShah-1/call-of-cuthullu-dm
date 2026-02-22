@@ -43,7 +43,7 @@ _DM_DIR = Path(__file__).resolve().parent
 _DATA_DIR = _DM_DIR.parent / "data"
 _PROJECT_ROOT = _DM_DIR.parent.parent.parent
 DEFAULT_CONFIG = str(_PROJECT_ROOT / "config.yaml")
-DEFAULT_PDF = str(_DATA_DIR / "input.pdf")
+DEFAULT_PDF = str(_DATA_DIR / "Input.txt")
 DEFAULT_GRAPH_JSON = str(_DATA_DIR / "state_action_graph.json")
 DEFAULT_CHARACTERS = str(_DATA_DIR / "initial_character_states.json")
 
@@ -66,7 +66,7 @@ class GamePipeline:
 
         Args:
             config_path: Path to config.yaml (Gemini API key)
-            pdf_path: Path to input.pdf (rulebook / scenario)
+            pdf_path: Path to rulebook source file (Input.txt or input.pdf)
             graph_path: Path to state_action_graph.json
             character_path: Override for initial_character_states.json (uses InvestigatorFactory default if None)
             base_dir: Base directory for relative paths (default: src/)
