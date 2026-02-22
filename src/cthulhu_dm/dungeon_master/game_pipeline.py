@@ -670,6 +670,25 @@ class GamePipeline:
                 "visited_nodes": self.visited_nodes.copy(),
             },
         }
+        # Attach DM output and per-player narratives to the state node for richer context
+        if dm_output and isinstance(dm_output, dict):
+            try:
+                # Save the raw dm_output (should be JSON-serializable)
+                state_node["dm_output"] = dm_output
+
+                # Collect per-player narratives from DM scenarios (if present)
+                scenarios = dm_output.get("scenarios") if isinstance(dm_output, dict) else None
+                if isinstance(scenarios, list):
+                    narratives = {}
+                    for sc in scenarios:
+                        pname = sc.get("player_name") or sc.get("player") or sc.get("name")
+                        if pname:
+                            narratives[pname] = sc.get("narrative")
+                    if narratives:
+                        state_node["dm_narratives"] = narratives
+            except Exception:
+                # Non-fatal: do not prevent state node creation if dm_output contains weird types
+                pass
         
         self.game_state_nodes.append(state_node)
         return state_node
