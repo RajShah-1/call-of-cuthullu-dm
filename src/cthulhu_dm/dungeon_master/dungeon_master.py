@@ -3,6 +3,7 @@ LLM-based Dungeon Master using Gemini AI.
 Generates scenarios for players based on game state and full rulebook context.
 """
 import json
+from datetime import datetime
 import yaml
 from typing import Dict, List, Optional
 from pathlib import Path
@@ -72,114 +73,124 @@ class DungeonMaster:
         players = game_data.get('players', [])
         current_state = game_data.get('current_state', {})
         game_info = game_data.get('game_info', {})
-        
-        prompt = """You are an expert Dungeon Master for a Call of Cthulhu investigative horror game.
 
-Your role is to generate compelling, narratively consistent scenarios that move the game forward for each character based on their current situation, the game state, and the rules of the game.
+        sections: List[str] = []
+        sections.append(
+            "You are an expert Dungeon Master for a Call of Cthulhu investigative horror game. "
+            "Generate narratively strong, rules-consistent scenarios for each player."
+        )
 
-GAME CONTEXT:
-"""
-        
-        # Add game-level information
-        if game_info:
-            prompt += f"- Current Tension Level: {game_info.get('current_tension', 'Unknown')}\n"
-            prompt += f"- Current Mood: {game_info.get('current_mood', 'Unknown')}\n"
-            prompt += f"- Current Game Graph State: {json.dumps(game_info.get('current_game_graph', {}), indent=2)}\n\n"
-        
-        # Add current state information
-        if current_state:
-            prompt += f"CURRENT STATE:\n"
-            prompt += f"- Location in State-Action Graph: {current_state.get('location', 'Unknown')}\n"
-            prompt += f"- World State: {current_state.get('world_state', 'Unknown')}\n"
-            prompt += f"- Player Location: {current_state.get('player_location', 'Unknown')}\n"
-            prompt += f"- Available Clues: {', '.join(current_state.get('available_clues', []))}\n"
-            prompt += f"- Possible Next Events: {', '.join(current_state.get('possible_next_events', []))}\n"
-            prompt += f"- Possible Next States: {json.dumps(current_state.get('next_states', []), indent=2)}\n\n"
-        
-        # Add player information
-        prompt += "PLAYER CHARACTERS:\n"
+        sections.append(
+            "ROLE\n"
+            "- You are the game narrator and adjudicator.\n"
+            "- You must maintain continuity with the state-action graph and current game state.\n"
+            "- You must keep output strictly as valid JSON (no markdown, no prose outside JSON)."
+        )
+
+        sections.append(
+            "GLOBAL CONTEXT\n"
+            f"- Current Tension Level: {game_info.get('current_tension', 'Unknown')}\n"
+            f"- Current Mood: {game_info.get('current_mood', 'Unknown')}\n"
+            f"- Current Game Graph State: {json.dumps(game_info.get('current_game_graph', {}), indent=2)}"
+        )
+
+        sections.append(
+            "CURRENT STATE\n"
+            f"- Location in State-Action Graph: {current_state.get('location', 'Unknown')}\n"
+            f"- World State: {current_state.get('world_state', 'Unknown')}\n"
+            f"- Player Location: {current_state.get('player_location', 'Unknown')}\n"
+            f"- Available Clues: {', '.join(current_state.get('available_clues', []))}\n"
+            f"- Possible Next Events: {', '.join(current_state.get('possible_next_events', []))}\n"
+            f"- Possible Next States: {json.dumps(current_state.get('next_states', []), indent=2)}"
+        )
+
+        player_lines: List[str] = ["PLAYER CHARACTERS"]
         for i, player in enumerate(players, 1):
-            prompt += f"\nPlayer {i} - {player.get('name', 'Unknown')}:\n"
-            prompt += f"- Occupation: {player.get('occupation', 'Unknown')}\n"
-            prompt += f"- Current Status: HP={player.get('hit_points', '?')}, Sanity={player.get('sanity', '?')}, Luck={player.get('luck', '?')}\n"
-            
-            # Add recent roll information
+            player_lines.append(f"Player {i} - {player.get('name', 'Unknown')}")
+            player_lines.append(f"- Occupation: {player.get('occupation', 'Unknown')}")
+            player_lines.append(
+                f"- Current Status: HP={player.get('hit_points', '?')}, "
+                f"Sanity={player.get('sanity', '?')}, Luck={player.get('luck', '?')}"
+            )
             if player.get('roll_information'):
-                prompt += f"- Recent Rolls: {json.dumps(player.get('roll_information', {}), indent=2)}\n"
-            
-            # Add current action (safety-checked) the player wants to do
+                player_lines.append(
+                    f"- Recent Rolls: {json.dumps(player.get('roll_information', {}), indent=2)}"
+                )
             if player.get('current_action'):
-                prompt += f"- Current Action (what they want to do): {player.get('current_action')}\n"
-            
-            # Add character details
+                player_lines.append(
+                    f"- Current Action (what they want to do): {player.get('current_action')}"
+                )
             if player.get('characteristics'):
-                prompt += f"- Key Characteristics: {json.dumps(player.get('characteristics', {}), indent=2)}\n"
-            
+                player_lines.append(
+                    f"- Key Characteristics: {json.dumps(player.get('characteristics', {}), indent=2)}"
+                )
             if player.get('skills'):
-                prompt += f"- Relevant Skills: {json.dumps(player.get('skills', {}), indent=2)}\n"
-            
+                player_lines.append(
+                    f"- Relevant Skills: {json.dumps(player.get('skills', {}), indent=2)}"
+                )
             if player.get('backstory'):
-                prompt += f"- Backstory: {player.get('backstory', '')[:200]}...\n"
-        
-        prompt += """
-\nTASK:
-Generate a next scenario/narrative for EACH player character that:
-1. Incorporates the player's current action (if provided) into the narrative outcome
-2. Moves the game forward narratively (AIL FORWARD: If a player fails a roll, DO NOT stall the game with 'nothing happens'. A failure means they succeed but with a terrible consequence, or the failure itself introduces a new threat, forces them to flee, or violently pushes them into a new state.)
-3. Is consistent with the current game state and state-action graph
-4. Respects the possible next events and next states from the graph
-5. Takes into account recent dice rolls and their outcomes
-6. Maintains appropriate tension and mood for the game
-7. Provides opportunities for investigation, roleplay, and meaningful choices
-8. BREAK STAGNATION: The world is alive and dangerous. If players are repeating actions, over-investigating trivial details, or unsure what to do, you MUST introduce a forcing event (an IDEA role (uses int), an NPC enters, a noise is heard, a cultist attacks, a structural collapse occurs) that propels them toward one of the 'Possible Next States'
-8. Is valid according to the game rulebook
-9. If the game is going to end based on the current state and player conditions, generate an appropriate ending scenario that provides closure to the story.
-10. If the game is being too easy or too hard based on the current tension, past few rolls and player conditions, adjust the difficulty of the next scenario accordingly (e.g., introduce a new threat if tension is low, or provide a helpful clue if tension is high).
-11. Select appropriate ambient music for the next state. Choose ONLY from these options: "ship_wreck_and_arrival.mp3", "inside_lighthouse_they_find_blood.mp3", "younglings_fight_flight.mp3", "contemplative_ending.mp3", or "none". Keep the current music playing unless a major scene or mood change requires a new track or silence.
-12. Select an appropriate visual handout or image to display to the players based on the current scene and if they have done sufficient exploration. Choose ONLY from these options: "handout_1_newburyport_letter.png", "handout_2_cassidys_journal.png", "handout_3_turners_notebook.png", "map_beacon_island.png", "map_lighthouse_blueprints.png", "map_rockport_and_folly_point.png", "scene_study_creepy_painting.png", "art_youngling_creature.png", "scene_dead_hybrid_and_youngling.png", "art_lighthouse_shipwreck.png", or "none". Show "none" unless a specific map, letter, or monster is newly encountered.
-13. Suggested actions should not contradict the current state and possible next events in the graph. For example, if the next possible events are "discovery", "sanity_check", and "encounter", you should not suggest an action like "search for hidden door" that doesn't align with those events.
-- Any clues, NPCs, or environmental elements that become relevant based on the player's role, skills and rolls. Do not give any information about the game world that is not relevant to the player's role, skills and rolls.
-- How this scenario connects to the state-action graph
+                player_lines.append(f"- Backstory: {player.get('backstory', '')[:200]}...")
+            player_lines.append("")
+        sections.append("\n".join(player_lines).strip())
 
-OUTPUT FORMAT:
-Return a JSON object with this structure:
-{
-  "scenarios": [
-    {
-      "player_name": "Player Name",
-      "narrative": "What happens next for this character...",
-      "narrative_drive": "What SPECIFIC event, threat, or clue is introduced right now to force the player to take a meaningful new action?",
-      "suggested_actions": ["action 1", "action 2", "action 3"],
-      "relevant_clues": ["clue 1", "clue 2"],
-      "relevant_npcs": ["NPC 1", "NPC 2"],
-      "environmental_elements": ["element 1", "element 2"],
-      "graph_connection": "How this connects to state-action graph",
-      "tension_impact": "low/medium/high",
-      "mood_shift": "description of mood change if any"
-    }
-  ],
-  "game_state_update": {
-    "suggested_next_state": "state_id",
-    "tension_change": "+1/-1/0",
-    "mood_change": "description",
-    "ambient_music": "filename.mp3 or none",
-    "handout_image": "filename.png or none"
-  }
-}
+        sections.append(
+            "TASK REQUIREMENTS\n"
+            "1. Incorporate each player's current action into the narrative outcome when provided.\n"
+            "2. Fail forward: on failed rolls, never stall with 'nothing happens'; introduce a consequence, threat, or forced shift.\n"
+            "3. Keep scenarios consistent with current state and graph constraints.\n"
+            "4. Respect possible next events and possible next states.\n"
+            "5. Use recent roll outcomes, role, skills, and condition to shape narrative and clues.\n"
+            "6. Maintain and adjust tension/mood appropriately (raise pressure when too easy, offer relief/clue when too punishing).\n"
+            "7. Break stagnation with a concrete forcing event when players loop or hesitate (NPC arrival, alarming sound, attack, collapse, urgent clue).\n"
+            "8. Suggested actions must align with listed possible next events/states and must not contradict current state.\n"
+            "9. Choose ambient music ONLY from: ship_wreck_and_arrival.mp3, inside_lighthouse_they_find_blood.mp3, younglings_fight_flight.mp3, contemplative_ending.mp3, none.\n"
+            "10. Choose handout image ONLY from: handout_1_newburyport_letter.png, handout_2_cassidys_journal.png, handout_3_turners_notebook.png, map_beacon_island.png, map_lighthouse_blueprints.png, map_rockport_and_folly_point.png, scene_study_creepy_painting.png, art_youngling_creature.png, scene_dead_hybrid_and_youngling.png, art_lighthouse_shipwreck.png, none.\n"
+            "11. Show handout_image as 'none' unless a specific map/letter/monster is newly and clearly encountered.\n"
+            "12. Provide clues/NPCs/environment details relevant to player role/skills/rolls only (avoid irrelevant world exposition)."
+        )
 
-            # If regeneration constraints are provided (from validator), include them
-            regen = game_data.get("regenerate_constraints") if isinstance(game_data, dict) else None
-            if regen:
-                prompt += "\nREGENERATION CONSTRAINTS:\n"
-                allowed = regen.get("allowed_nodes_within_2_hops")
-                if allowed:
-                    prompt += f"- Only suggest transitions to these nodes (or closer): {allowed}\n"
-                if regen.get("message"):
-                    prompt += f"- Note: {regen.get('message')}\n"
-IMPORTANT: Ensure all scenarios are valid according to the game rules and respect the constraints of the state-action graph.
-"""
-        
-        return prompt
+        regen = game_data.get("regenerate_constraints") if isinstance(game_data, dict) else None
+        if regen:
+            allowed = regen.get("allowed_nodes_within_2_hops")
+            regen_lines = ["REGENERATION CONSTRAINTS"]
+            if allowed:
+                regen_lines.append(
+                    f"- Only suggest transitions to these nodes (or closer): {allowed}"
+                )
+            if regen.get("message"):
+                regen_lines.append(f"- Note: {regen.get('message')}")
+            sections.append("\n".join(regen_lines))
+
+        sections.append(
+            "OUTPUT FORMAT (STRICT JSON)\n"
+            "Return exactly one JSON object with this schema:\n"
+            "{\n"
+            "  \"scenarios\": [\n"
+            "    {\n"
+            "      \"player_name\": \"Player Name\",\n"
+            "      \"narrative\": \"What happens next for this character\",\n"
+            "      \"narrative_drive\": \"Specific forcing event introduced now\",\n"
+            "      \"suggested_actions\": [\"action 1\", \"action 2\", \"action 3\"],\n"
+            "      \"relevant_clues\": [\"clue 1\", \"clue 2\"],\n"
+            "      \"relevant_npcs\": [\"NPC 1\", \"NPC 2\"],\n"
+            "      \"environmental_elements\": [\"element 1\", \"element 2\"],\n"
+            "      \"graph_connection\": \"How this connects to state-action graph\",\n"
+            "      \"tension_impact\": \"low|medium|high\",\n"
+            "      \"mood_shift\": \"description\"\n"
+            "    }\n"
+            "  ],\n"
+            "  \"game_state_update\": {\n"
+            "    \"suggested_next_state\": \"state_id\",\n"
+            "    \"tension_change\": \"+1|-1|0\",\n"
+            "    \"mood_change\": \"description\",\n"
+            "    \"ambient_music\": \"filename.mp3 or none\",\n"
+            "    \"handout_image\": \"filename.png or none\"\n"
+            "  }\n"
+            "}\n"
+            "Do not include additional keys or explanatory text outside JSON."
+        )
+
+        return "\n\n".join(sections)
     
     def generate_scenarios(self, game_data: Dict) -> Dict:
         """
@@ -201,12 +212,18 @@ IMPORTANT: Ensure all scenarios are valid according to the game rules and respec
         if self.rulebook_content:
             full_prompt = f"""{base_prompt}
 
-COMPLETE RULEBOOK CONTEXT:[
+COMPLETE RULEBOOK CONTEXT:
 {self.rulebook_content}
-]
-Please ensure your generated scenarios comply with this complete rulebook context."""
+
+Use the rulebook context above as the primary rules source."""
         else:
             full_prompt = base_prompt
+
+        debug_dir = Path(__file__).resolve().parent / "debug_queries"
+        debug_dir.mkdir(parents=True, exist_ok=True)
+        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")[:-3]
+        prompt_path = debug_dir / f"dm_full_prompt_{timestamp}.txt"
+        prompt_path.write_text(full_prompt, encoding="utf-8")
         
         # Call Gemini API
         try:
