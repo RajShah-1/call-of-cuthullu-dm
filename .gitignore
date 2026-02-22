@@ -70,3 +70,4 @@ flask_backend/debug_*.txt
 flask_backend/*.db
 flask_backend/*.sqlite
 debug_full_prompt.txt
+/tests
