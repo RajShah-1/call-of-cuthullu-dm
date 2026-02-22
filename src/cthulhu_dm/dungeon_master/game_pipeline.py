@@ -43,6 +43,7 @@ _DM_DIR = Path(__file__).resolve().parent
 _DATA_DIR = _DM_DIR.parent / "data"
 _PROJECT_ROOT = _DM_DIR.parent.parent.parent
 DEFAULT_CONFIG = str(_PROJECT_ROOT / "config.yaml")
+DEFAULT_FAISS_STORE = str(_PROJECT_ROOT / "faiss")
 DEFAULT_PDF = str(_DATA_DIR / "input.pdf")
 DEFAULT_GRAPH_JSON = str(_DATA_DIR / "state_action_graph.json")
 DEFAULT_CHARACTERS = str(_DATA_DIR / "initial_character_states.json")
@@ -60,6 +61,7 @@ class GamePipeline:
         graph_path: str = DEFAULT_GRAPH_JSON,
         character_path: Optional[str] = None,
         base_dir: Optional[Path] = None,
+        store_path: Optional[str] = None,
     ):
         """
         Initialize the pipeline.
@@ -70,11 +72,13 @@ class GamePipeline:
             graph_path: Path to state_action_graph.json
             character_path: Override for initial_character_states.json (uses InvestigatorFactory default if None)
             base_dir: Base directory for relative paths (default: src/)
+            store_path: LlamaIndex RAG store directory (default: project root faiss/). Build with build_rag_store script.
         """
         self.base_dir = Path(base_dir) if base_dir else Path(__file__).parent
         self.config_path = str(Path(config_path) if Path(config_path).is_absolute() else self.base_dir / config_path)
         self.pdf_path = str(Path(pdf_path) if Path(pdf_path).is_absolute() else self.base_dir / pdf_path)
         self.graph_path = str(Path(graph_path) if Path(graph_path).is_absolute() else self.base_dir / graph_path)
+        self.store_path = str(Path(store_path).resolve()) if store_path else DEFAULT_FAISS_STORE
 
         # Override InvestigatorFactory path if provided
         if character_path:
@@ -143,6 +147,7 @@ class GamePipeline:
         self.dungeon_master = DungeonMaster(
             config_path=self.config_path,
             pdf_path=self.pdf_path,
+            store_path=self.store_path,
         )
 
     def _init_meta_controller(self) -> None:

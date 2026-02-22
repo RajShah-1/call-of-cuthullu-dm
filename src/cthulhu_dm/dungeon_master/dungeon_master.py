@@ -16,20 +16,30 @@ class DungeonMaster:
     Uses RAG to validate scenarios against the rulebook.
     """
     
-    def __init__(self, config_path: str = "src/config.yaml", pdf_path: str = "input.pdf"):
+    def __init__(
+        self,
+        config_path: str = "src/config.yaml",
+        pdf_path: str = "input.pdf",
+        store_path: Optional[str] = None,
+    ):
         """
         Initialize Dungeon Master.
-        
+
         Args:
             config_path: Path to config.yaml containing Gemini API key
-            pdf_path: Path to input.pdf rulebook
+            pdf_path: Path to input.pdf rulebook (fallback when no LlamaIndex store)
+            store_path: LlamaIndex RAG store directory; if set and valid, used for retrieval
         """
         self.config_path = config_path
         self.pdf_path = pdf_path
         self.api_key = self._load_api_key()
         self.client = genai.Client(api_key=self.api_key)
         self.model_name = "gemini-2.5-flash"
-        self.rag_system = RAGSystem(config_path=config_path, pdf_path=pdf_path)
+        self.rag_system = RAGSystem(
+            config_path=config_path,
+            pdf_path=pdf_path,
+            store_path=store_path,
+        )
     
     def _load_api_key(self) -> str:
         """Load Gemini API key from YAML file."""
@@ -161,30 +171,11 @@ IMPORTANT: Ensure all scenarios are valid according to the game rules and respec
     def _get_relevant_rules(self, game_data: Dict) -> str:
         """
         Get relevant rules from RAG system based on game context.
-        
-        Args:
-            game_data: Game data dictionary
-            
-        Returns:
-            String containing relevant rules
+        Uses a natural-language retrieval query for better results.
         """
-        # Build query from game context
-        query_parts = []
-        
-        if game_data.get('game_info', {}).get('current_mood'):
-            query_parts.append(game_data['game_info']['current_mood'])
-        
-        if game_data.get('current_state', {}).get('player_location'):
-            query_parts.append(game_data['current_state']['player_location'])
-        
-        if game_data.get('current_state', {}).get('possible_next_events'):
-            query_parts.extend(game_data['current_state']['possible_next_events'])
-        
-        query = " ".join(query_parts) if query_parts else "game rules scenario generation"
-        
+        query = self.rag_system.build_retrieval_query(game_data)
         relevant_rules = self.rag_system.search_relevant_rules(query, top_k=5)
         rules_text = "\n\n".join([f"Page {r['page']}: {r['text']}" for r in relevant_rules])
-        
         return rules_text
     
     def generate_scenarios(self, game_data: Dict) -> Dict:

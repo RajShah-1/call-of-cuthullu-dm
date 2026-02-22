@@ -51,6 +51,9 @@ htmlcov/
 .DS_Store
 Thumbs.db
 
+# RAG / FAISS store (built by build_rag_store)
+faiss/
+
 # Logs and local data
 logs/
 *.log
