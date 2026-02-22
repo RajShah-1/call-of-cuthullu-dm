@@ -20,9 +20,10 @@ class RollResult:
     target: int | None = None  # roll-under target from skill/characteristic, if applicable
     success: bool | None = None  # for d100: True if value <= target, None if no target
     skill_or_stat: str | None = None  # echo from RollDecision
-    success_level: str | None = None  # CoC 7e: "critical", "extreme", "hard", "regular", "failure", "fumble"
+    success_level: str | None = None  # e.g. "regular: a regular success was obtained"
     is_critical: bool = False
     is_fumble: bool = False
+    counts_as_failure: bool = False  # True when roll is failure or fumble (for game logic)
 
     def __str__(self) -> str:
         if not self.performed:
@@ -50,6 +51,7 @@ class RollResult:
             "success_level": self.success_level,
             "is_critical": self.is_critical,
             "is_fumble": self.is_fumble,
+            "counts_as_failure": self.counts_as_failure,
         }
 
 
@@ -96,6 +98,26 @@ def _get_target_from_user_info(
     return None
 
 ALLOWED_DICE = {"d4": 4, "d6": 6, "d10": 10, "d100": 100}
+
+# CoC 7e success level keys -> human-readable description (level: description)
+SUCCESS_LEVEL_DESCRIPTIONS: dict[str, str] = {
+    "critical": "critical success was obtained; grants additional advantage or benefit",
+    "extreme": "extreme success was obtained; outcome is especially favorable",
+    "hard": "hard success was obtained; a solid success with good effect",
+    "regular": "regular success was obtained; the check succeeds as normal",
+    "failure": "failure was obtained; the check does not succeed",
+    "fumble": "fumble was obtained; worst outcome, with disadvantage or complication",
+}
+
+
+def _format_success_level(level: str | None) -> str | None:
+    """Return 'level: description' for the given CoC success level key, or None."""
+    if not level:
+        return None
+    desc = SUCCESS_LEVEL_DESCRIPTIONS.get(level)
+    if desc is None:
+        return level  # unknown level, pass through
+    return f"{level}: {desc}"
 
 
 def _roll_basic_die(dice: str, rng: random.Random) -> int:
@@ -211,15 +233,18 @@ def perform_roll(
             success_level, is_critical, is_fumble = _determine_coc_success(value, target)
             success = success_level not in ("failure", "fumble")
 
+        counts_as_failure = success_level in ("failure", "fumble")
+
         return RollResult(
             performed=True,
             dice=dice,
             value=value,
             target=target,
             success=success,
-            success_level=success_level,
+            success_level=_format_success_level(success_level),
             is_critical=is_critical,
             is_fumble=is_fumble,
+            counts_as_failure=counts_as_failure,
             skill_or_stat=decision.skill_or_stat,
         )
 

@@ -185,9 +185,7 @@ class GamePipeline:
         for ri in roll_information_per_player:
             if not ri or not isinstance(ri, dict):
                 continue
-            if ri.get("success") is False:
-                failures += 1
-            elif ri.get("success_level") in ("failure", "fumble"):
+            if ri.get("counts_as_failure") or ri.get("success") is False:
                 failures += 1
         sanity_low = False
         for inv in self.investigators:
