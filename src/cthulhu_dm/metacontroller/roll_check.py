@@ -226,6 +226,13 @@ class RollModule:
         system_content = _roll_system_prompt(sorted(ALL_SKILLS))
         human_parts = [f"Player action:\n\n{stripped}"]
 
+        suggested = getattr(context, "suggested_actions", None) if context else None
+        if suggested and isinstance(suggested, (list, tuple)):
+            actions_list = "\n".join(f"- {a}" for a in suggested if a)
+            human_parts.append(
+                f"Suggested actions from the Keeper for this player (use these as hints when the player's action aligns with one):\n{actions_list}"
+            )
+
         if state_checker is not None:
             context_block = self._build_context_block(state_checker)
             system_content += f"\n\n--- Current state and investigator (skills + characteristics) ---\n{context_block}\n---"

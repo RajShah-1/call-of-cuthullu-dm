@@ -15,6 +15,7 @@ class ControllerContext:
     character_state: dict[str, Any] | None = None
     state_action_graph: dict[str, Any] | None = None
     tension_level: float = 0.5
+    suggested_actions: list[str] | None = None  # DM's suggested actions for this player (from last scenario)
     # Extensible: add pacing, location, inventory, etc.
 
 

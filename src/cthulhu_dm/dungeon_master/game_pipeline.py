@@ -98,6 +98,8 @@ class GamePipeline:
         # Game state tracking: maintains a sequential list of game state nodes
         self.game_state_nodes: List[Dict[str, Any]] = []
         self.game_state_node_counter: int = 0  # Increments to create unique node IDs
+        # Last DM output (scenarios with suggested_actions per player); set after run_turn for next turn's roll check
+        self.last_dm_result: Optional[Dict[str, Any]] = None
 
         self._load_graph()
         self._load_investigators()
@@ -155,14 +157,30 @@ class GamePipeline:
             state_action_graph=self.graph,
         )
 
-    def _build_controller_context(self, player_dict: Dict[str, Any]) -> ControllerContext:
-        """Build ControllerContext for safety check from a single player's data."""
+    def _get_suggested_actions_for_player(self, player_name: str) -> List[str]:
+        """Return suggested_actions for this player from the last DM result (empty if none)."""
+        if not self.last_dm_result:
+            return []
+        scenarios = self.last_dm_result.get("scenarios") or []
+        for s in scenarios:
+            if (s.get("player_name") or "").strip() == (player_name or "").strip():
+                actions = s.get("suggested_actions")
+                return list(actions) if isinstance(actions, (list, tuple)) else []
+        return []
+
+    def _build_controller_context(
+        self,
+        player_dict: Dict[str, Any],
+        suggested_actions: Optional[List[str]] = None,
+    ) -> ControllerContext:
+        """Build ControllerContext for safety/roll check from a single player's data."""
         character_state = dict(player_dict)
         character_state["location"] = self.current_node_id
         return ControllerContext(
             character_state=character_state,
             state_action_graph=self.graph,
             tension_level=0.5,
+            suggested_actions=suggested_actions,
         )
 
     def _safety_check_action(
@@ -201,7 +219,8 @@ class GamePipeline:
         Returns the accepted (safe, roll-allowed) action string.
         """
         base_player = investigator_to_dict(inv, roll_information=None)
-        context = self._build_controller_context(base_player)
+        suggested = self._get_suggested_actions_for_player(player_name)
+        context = self._build_controller_context(base_player, suggested_actions=suggested)
         retry = False
 
         while True:
@@ -753,7 +772,8 @@ def main():
                 print("Roll decision: ", roll_decision)
                 print("Action: ", act)
                 base_player = investigator_to_dict(inv, roll_information=None)
-                context = pipeline._build_controller_context(base_player)
+                suggested = pipeline._get_suggested_actions_for_player(name)
+                context = pipeline._build_controller_context(base_player, suggested_actions=suggested)
                 if roll_decision.should_roll and not roll_decision.action_denied:
                     chosen_skill = roll_decision.skill_or_stat or "Unspecified"
                     print(f"Skill chosen: {chosen_skill}")
@@ -778,8 +798,9 @@ def main():
                     if act is None:
                         continue
 
-                    # Roll check (same as voice path)
-                    context = pipeline._build_controller_context(base_player)
+                    # Roll check (same as voice path; include DM suggested_actions for this player)
+                    suggested = pipeline._get_suggested_actions_for_player(name)
+                    context = pipeline._build_controller_context(base_player, suggested_actions=suggested)
                     try:
                         roll_decision = pipeline.roll_module.decide(act, context=context)
                     except Exception as exc:
@@ -809,9 +830,10 @@ def main():
             actions_per_player=actions,
             roll_information_per_player=roll_info,
         )
+        pipeline.last_dm_result = result
         print(json.dumps(result, indent=2))
 
-        pipeline.narrate(result)
+        # pipeline.narrate(result)
 
 
 if __name__ == "__main__":
