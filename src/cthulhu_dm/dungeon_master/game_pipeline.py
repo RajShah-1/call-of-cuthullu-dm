@@ -144,6 +144,10 @@ class GamePipeline:
                     break
             if not self.current_node_id:
                 self.current_node_id = list(self.node_by_id.keys())[0]
+        
+        # Initialize visited_nodes with the starting state
+        if self.current_node_id and not self.visited_nodes:
+            self.visited_nodes.append(self.current_node_id)
 
     def _load_investigators(self) -> None:
         """Load investigators from initial_character_states.json."""
@@ -516,12 +520,19 @@ class GamePipeline:
         self._load_graph()
 
     def set_state(self, node_id: str) -> None:
-        """Set current state by node id."""
+        """Set current state by node id and track in visited nodes."""
         if node_id not in self.node_by_id:
             raise ValueError(f"Unknown node id: {node_id}")
-        self.current_node_id = node_id
-        if node_id not in self.visited_nodes:
-            self.visited_nodes.append(node_id)
+        
+        # Only update if the state actually changed
+        if self.current_node_id != node_id:
+            self.current_node_id = node_id
+            if node_id not in self.visited_nodes:
+                self.visited_nodes.append(node_id)
+        elif not self.visited_nodes:
+            # If this is the initial state and visited_nodes is empty, add it
+            if node_id not in self.visited_nodes:
+                self.visited_nodes.append(node_id)
 
     def get_next_states(self) -> List[Dict[str, Any]]:
         """Get possible next states (edges) from current node."""
@@ -681,12 +692,20 @@ class GamePipeline:
                 json.dumps(output, indent=2), encoding="utf-8"
             )
 
+            # Pass state_at_turn_start for combat path too
             self.add_game_state_node(
                 actions_per_player=actions_per_player,
                 roll_information_per_player=roll_information_per_player,
                 dm_output=output,
+                state_at_turn_start=state_before_turn,
             )
             self.save_game_state_to_json()
+            
+            print(f"\n=== TURN END (COMBAT) ===")
+            print(f"State after turn: {self.current_node_id}")
+            print(f"Combat active: {self.combat_state.active}")
+            print(f"Visited nodes: {self.visited_nodes}\n")
+            
             self._submit_tension_update(roll_information_per_player)
             return output
 
@@ -765,7 +784,22 @@ class GamePipeline:
         # Commit DM's suggested next state so the graph advances for the next turn
         suggested_next_state = None
         if not output.get("validation", {}).get("any_invalid"):
-            suggested = (output.get("game_state_update") or {}).get("suggested_next_state")
+            # Extract suggested_next_node from scenarios (where all players should end up)
+            scenarios = output.get("scenarios", [])
+            scene_suggestions = []
+            if isinstance(scenarios, list):
+                for sc in scenarios:
+                    suggested_node = sc.get("suggested_next_node")
+                    if suggested_node and isinstance(suggested_node, str):
+                        scene_suggestions.append(suggested_node)
+            
+            # Use the most common suggestion from scenarios, or fall back to game_state_update
+            if scene_suggestions:
+                # All scenarios should suggest the same node; use the first one
+                suggested = scene_suggestions[0]
+            else:
+                suggested = (output.get("game_state_update") or {}).get("suggested_next_state")
+            
             print(f"  DM suggested next state: {suggested}")
             if (
                 isinstance(suggested, str)
@@ -935,14 +969,9 @@ class GamePipeline:
                 "luck": inv.get_luck() if hasattr(inv, 'get_luck') else getattr(inv, 'luck', ''),
                 # Use the state captured at turn start, not the current state (which may have transitioned)
                 "player_location": state_for_this_node,
-                # Per-player state-action graph node id. If the investigator object tracks its own node
-                # use that, otherwise default to the state at turn start.
-                "state_action_graph_node": (
-                    getattr(inv, 'player_location', None)
-                    or getattr(inv, 'player_node_id', None)
-                    or getattr(inv, 'current_node', None)
-                    or state_for_this_node
-                ),
+                # Per-player state-action graph node - use state_for_this_node (the authoritative source)
+                # Only check inv.player_node_id if it was explicitly set this turn via suggested_next_node
+                "state_action_graph_node": state_for_this_node,
             }
             # Include assigned role if present
             if hasattr(inv, 'assigned_role') and inv.assigned_role:
@@ -955,13 +984,8 @@ class GamePipeline:
                 player_dict["dm_narrative"] = dm_narrative
             
             # Add per-player suggested_next_state (edges from this player's current node)
-            player_location = (
-                getattr(inv, 'player_location', None)
-                or getattr(inv, 'player_node_id', None)
-                or getattr(inv, 'current_node', None)
-                or self.current_node_id
-            )
-            player_dict["suggested_next_state"] = self.get_player_next_states(player_location)
+            # Use state_for_this_node as the authoritative source for player location
+            player_dict["suggested_next_state"] = self.get_player_next_states(state_for_this_node)
             
             players.append(player_dict)
         

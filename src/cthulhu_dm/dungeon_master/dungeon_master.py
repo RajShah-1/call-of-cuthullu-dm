@@ -202,7 +202,7 @@ GAME CONTEXT:
         prompt += """
 \nTASK:
 Generate a next scenario/narrative for EACH player character that:
-1. Incorporates the player's current action (if provided) into the narrative outcome
+1. Incorporates the player's current action (if provided) into the narrative outcome, if two charaters are interacting with each other ensure they have the same narrative outcome. For example, if Player A is trying to help Player B escape a threat, the narrative for both players should reflect this interaction and its consequences.
 2. Moves the game forward narratively (AIL FORWARD: If a player fails a roll, DO NOT stall the game with 'nothing happens'. A failure means they succeed but with a terrible consequence, or the failure itself introduces a new threat, forces them to flee, or violently pushes them into a new state.)
 3. Is consistent with the current game state and state-action graph
 4. Respects the possible next events and next states from the graph
@@ -216,7 +216,8 @@ Generate a next scenario/narrative for EACH player character that:
 11. Select appropriate ambient music for the next state. Choose ONLY from these options: "ship_wreck_and_arrival.mp3", "inside_lighthouse_they_find_blood.mp3", "younglings_fight_flight.mp3", "contemplative_ending.mp3", or "none". Keep the current music playing unless a major scene or mood change requires a new track or silence.
 12. Select an appropriate visual handout or image to display to the players based on the current scene and if they have done sufficient exploration. Choose ONLY from these options: "handout_1_newburyport_letter.png", "handout_2_cassidys_journal.png", "handout_3_turners_notebook.png", "map_beacon_island.png", "map_lighthouse_blueprints.png", "map_rockport_and_folly_point.png", "scene_study_creepy_painting.png", "art_youngling_creature.png", "scene_dead_hybrid_and_youngling.png", "art_lighthouse_shipwreck.png", or "none". Show "none" unless a specific map, letter, or monster is newly encountered.
 13. Suggested actions should not contradict the current state and possible next events in the graph. For example, if the next possible events are "discovery", "sanity_check", and "encounter", you should not suggest an action like "search for hidden door" that doesn't align with those events.
-14. while suggesting changes in sanity, be mindfull to only have a loss if the player is currently in a situation that would cause sanity loss according to the rules (e.g. witnessing a horrific scene, encountering a monster, or experiencing a supernatural event). Do not suggest sanity loss for mundane actions or situations that do not meet the criteria for sanity loss in the rulebook.
+14. while suggesting changes in sanity, be mindfull to only have a loss if the player is currently in a situation that would cause sanity loss according to the rules (e.g. witnessing a horrific scene (only 1 loss), encountering a monster(first time 1 loss), or experiencing a supernatural event(can roll)). Do not suggest sanity loss for mundane actions or situations that do not meet the criteria for sanity loss in the rulebook.
+15. if the user looses a lot of sanity at once (e.g. witnessing a scene of extreme horror or encountering a powerful monster), you can suggest a specific description of its impact on the character's mental state and the ignore their next action.
 - Any clues, NPCs, or environmental elements that become relevant based on the player's role, skills and rolls. Do not give any information about the game world that is not relevant to the player's role, skills and rolls.
 - How this scenario connects to the state-action graph
 - Dont be stuck in the first few nodes of the graph. If players are repeatedly in the same node or not progressing, introduce a forcing event that pushes them toward one of the next states.
@@ -255,7 +256,8 @@ Return a JSON object with this structure:
   }
 }
 
-IMPORTANT: Ensure all scenarios are valid according to the game rules and respect the constraints of the state-action graph.
+IMPORTANT: Ensure all scenarios are valid according to the game rules and respect the constraints of the state-action graph. try to start a combat scenario if tension is high and players are in a dangerous situation according to the rules. If tension is low and players are stagnating, introduce a forcing event to push them toward the next nodes in the graph. Always tie the narrative directly to the player's current action and recent rolls to create a personalized and responsive experience. 
+Launch a combat scenario with a youngling as soon as all players are on the island as an intro to the game, to set the tone and stakes right away. The combat scenario should be challenging but winnable, and should introduce players to the core mechanics of combat in a way that feels integrated into the story (e.g. being attacked by a youngling while exploring the beach). Always provide a vivid narrative that describes the scene, the threat, and how it connects to the state-action graph.
 """
         
         # If regeneration constraints are provided (from validator), include them
