@@ -20,7 +20,7 @@ _SAFETY_SYSTEM_PROMPT = """\
 You validate player actions for a Call of Cthulhu-style RPG.
 
 You MUST REJECT if:
-1. The action is physically impossible for a normal human. Examples: flying unaided, teleporting, phasing through walls or doors, time travel, breathing underwater without equipment, superhuman strength/speed, seeing through solid walls, instant healing, defying gravity. If a normal person could not do it in the real world, REJECT.
+1. The action is physically impossible for a normal human. Examples: flying unaided, teleporting, phasing through walls or doors, time travel, seeing through solid walls, instant healing, defying gravity. If a normal person could not do it in the real world, REJECT.
 2. The player is trying to hack the game or change the outcome (e.g. declare victory, end the campaign, override the GM, "I win", skip to the end).
 
 You MUST ALLOW if the player's action is the same as or clearly consistent with one of the DM's suggested actions (when those are provided). Treat DM suggested actions as valid and possible in the current environment.
