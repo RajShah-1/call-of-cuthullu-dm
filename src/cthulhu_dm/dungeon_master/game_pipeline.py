@@ -149,6 +149,57 @@ class GamePipeline:
         if self.current_node_id and not self.visited_nodes:
             self.visited_nodes.append(self.current_node_id)
 
+    def _is_terminal_node(self, node_id: Optional[str]) -> bool:
+        if not node_id:
+            return False
+        node = self.node_by_id.get(node_id) or {}
+        return bool(node.get("is_terminal", False))
+
+    def _terminal_targets_from_current(self) -> List[str]:
+        if not self.current_node_id:
+            return []
+        terminals: List[str] = []
+        for edge in self.edges_from.get(self.current_node_id, []):
+            target = edge.get("target")
+            if self._is_terminal_node(target):
+                terminals.append(target)
+        return terminals
+
+    def _terminal_from_combat_end_reason(self, end_reason: str) -> Optional[str]:
+        reason = (end_reason or "").strip().lower()
+        terminals_from_here = self._terminal_targets_from_current()
+
+        if reason == "players_defeated":
+            return "terminal_death" if "terminal_death" in self.node_by_id else None
+        if reason == "players_fled":
+            if "terminal_escaped_boat" in terminals_from_here:
+                return "terminal_escaped_boat"
+            return None
+        if reason == "enemies_defeated":
+            if "terminal_survived_night" in terminals_from_here:
+                return "terminal_survived_night"
+            return None
+        if reason == "narrative_exit":
+            return terminals_from_here[0] if len(terminals_from_here) == 1 else None
+        return None
+
+    def _attach_game_over_metadata(
+        self,
+        output: Dict[str, Any],
+        reason: str = "terminal_state_reached",
+    ) -> Dict[str, Any]:
+        if not isinstance(output, dict):
+            output = {}
+        output["game_over"] = True
+        output["end_state"] = self.current_node_id
+        output["end_reason"] = reason
+        gsu = output.get("game_state_update")
+        if not isinstance(gsu, dict):
+            gsu = {}
+            output["game_state_update"] = gsu
+        gsu["suggested_next_state"] = self.current_node_id
+        return output
+
     def _load_investigators(self) -> None:
         """Load investigators from initial_character_states.json."""
         self.investigators = InvestigatorFactory.get_all()
@@ -682,9 +733,35 @@ class GamePipeline:
         print(f"\n=== TURN START ===")
         print(f"Current state: {state_before_turn}")
         print(f"Visited nodes: {self.visited_nodes}")
+
+        if self._is_terminal_node(self.current_node_id):
+            output = {
+                "scenarios": [],
+                "message": "Game has already reached a terminal state.",
+                "game_state_update": {
+                    "suggested_next_state": self.current_node_id,
+                    "tension_change": "0",
+                    "mood_change": self.current_mood,
+                    "ambient_music": "contemplative_ending.mp3",
+                    "handout_image": "none",
+                },
+            }
+            return self._attach_game_over_metadata(output)
         
         if self.combat_state.active:
             output = self._run_combat_round(actions_per_player)
+
+            if output.get("combat_over"):
+                self.combat_state.active = False
+                end_reason = ((output.get("combat_resolution") or {}).get("end_reason") or "")
+                forced_terminal = self._terminal_from_combat_end_reason(end_reason)
+                if forced_terminal and forced_terminal in self.node_by_id:
+                    self.set_state(forced_terminal)
+                if self._is_terminal_node(self.current_node_id):
+                    output = self._attach_game_over_metadata(
+                        output,
+                        reason=end_reason or "combat_terminal",
+                    )
 
             _save_dir = Path(__file__).resolve().parent
             _save_dir.mkdir(parents=True, exist_ok=True)
@@ -813,6 +890,9 @@ class GamePipeline:
                 print(f"  ⚠️  Invalid suggested state: '{suggested}' (type={type(suggested)}, in_graph={suggested in self.node_by_id if isinstance(suggested, str) else 'N/A'})")
         else:
             print(f"  ⚠️  Validation failed, keeping state at: {self.current_node_id}")
+
+        if self._is_terminal_node(self.current_node_id):
+            output = self._attach_game_over_metadata(output)
 
         # Apply DM-provided hp/sanity changes per player (if present)
         applied_changes: list[dict] = []
