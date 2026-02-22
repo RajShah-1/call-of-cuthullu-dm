@@ -6,7 +6,6 @@
       "player_location": "Rowboat at sea",
       "available_clues": [],
       "possible_events": [
-        "environmental_hazard_wreckage",
         "north_pier_arrival"
       ],
       "is_terminal": false
