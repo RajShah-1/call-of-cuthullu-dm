@@ -33,6 +33,8 @@ Reply with exactly one line:
 - ALLOWED
 - MODIFIED: <attempt-based version of the player's action : form a full sentence>
 - REJECTED: <one short reason>\
+    
+Be very permissive and allow anything that isn't a clear hack or physically impossible. When in doubt, allow rather than reject. The game is more fun when the player can try creative things, even if they might fail. The player can always try again with a different approach if something gets rejected.\
 """
 
 

@@ -1,59 +1,57 @@
-Here is the comprehensive, condensed plain text summary of The Lightless Beacon, including all rules, actions, and triggers, without any fancy formatting.
+The Lightless Beacon: Demo "Golden Path" (we are trying to demo, but dont metion that in the text, just write it as a game script with the new changes and try to push us to compelty play through the game, showing the new features and changes in the script,, dont forget to show the new system displays and handouts, and the new combat resolver features)
+Phase 1: The Arrival (State: Wreckage → Shore)
+Narrative Hook: SS Essex County has sunk. Investigators are in a rowboat in a storm. The lighthouse is dark.
 
-PREMISE AND BACKSTORY
-The scenario begins April 12, 1926, at 8:15 PM off the coast of Massachusetts. The SS Essex County sinks after the Beacon Island lighthouse goes dark, forcing investigators into a rowboat. On February 12, a smuggler ship carrying gold for Innsmouth sank nearby due to a lighthouse malfunction. Lighthouse keeper George Cassidy found the gold and wrote away for appraisals. Tonight, Deep One hybrids and amphibious younglings were sent to retrieve the gold. They killed keeper Samuel Smith, then killed undercover Bureau Agent Michael Turner in the woods. Cassidy fought them in the lamp room, killing a hybrid and two younglings before dying; a stray bullet broke the beacon lens.
+Mandatory Roll: Pilot Boat (Skill Check).
 
-CORE MECHANICS
-Players can burn Luck points to change a failed roll to a success, or upgrade a success level. Luck cannot be spent on fumbles, pushed rolls, damage, sanity, weapon malfunctions, or luck rolls. Investigators go insane if they lose 5 or more Sanity points at once, or one-fifth of their total Sanity. Bouts of madness last 1D10 rounds. No skill roll can incur more than two penalty dice. Monsters always fight back in combat.
+Success: Clean landing at North Pier.
 
-THE INVESTIGATORS
-Antiques Dealer: Cassidy's former smuggling partner, looking to save him from trouble; carries a jeweler's loupe; goes insane after losing 10 Sanity.
-Bureau Agent: Undercover agent meeting Turner; twitchy; carries a badge and a 1D10 damage .38 revolver; goes insane after 13 Sanity loss.
-Marine Biologist: Wants to discover new species; carries a scalpel; goes insane after 12 Sanity loss.
-Artist: Flamboyant painter looking for inspiration; carries an art set; goes insane after 12 Sanity loss.
+Fail: The boat capsizes. Investigators take 1D3 HP (Environmental Damage) and lose one starting item.
 
-SCENARIO FLOW AND ACTIONS
+System Display: Shows Meta-Controller rewriting "I jump out and swim perfectly" into a feasibility check based on the storm.
 
-START IN THE WATER
-The rowboat hits wreckage. A combined Know and Spot Hidden roll reveals it is an unmarked, recent ship wreck. A Pilot Boat roll frees the rowboat. Failing a pushed roll or fumbling causes the boat to sink, meaning investigators must swim to shore. (can take hp damage)
+Phase 2: The Grim Discovery (State: Island Path → Thicket)
+Action: Investigators follow the animal prints found at the pier.
 
-EXPLORING THE ISLAND EXTERIOR
-On the path, a Mechanical or Electrical Repair roll identifies generator noises. Spot Hidden finds animal and boot prints at the cottage door. Natural World or Biology identifies duck-like tracks, and a Hard success notes an unknown species. A Track roll confirms boots were made before the animal prints.
-Following the tracks leads to Turner's mangled body, costing 1/1D4+1 Sanity, or 1/1D6 for the Bureau Agent. First Aid or Medicine reveals an animal attack; a Hard success shows he died within the hour; an Extreme success finds embedded needles. Natural World or Biology identifies the needles as venomous. Loot includes a badge and a revolver with five bullets.
-Near the lighthouse, a leaking generator shed can be fixed with workshed materials using Carpentry or Hard Mechanical Repair. The workshed contains 1D4 damage makeshift weapons and lock-picking tools. At the South Pier, Spot Hidden with binoculars reveals a matching yellow rowboat and a lantern on the mainland.
+Trigger: Finding Agent Turner’s body.
 
-EXPLORING THE COTTAGE
-In the hallway, Spot Hidden, INT, or Firearms reveals bullets fired from the stairs. Seeing blood and three gold coins costs 0/1 Sanity. Appraise identifies solid gold; Occult identifies South Seas sigils; Art or Natural World identifies aquatic themes.
-In the study, viewing a watercolor of a frog-monster costs 0/1 Sanity. Natural World or Biology confirms frog/fish anatomy; Art confirms it was painted in a hurry. Desk papers show coin appraisals. Library Use orders the letters, revealing Handout 1 from Anna Tilton. Locksmith or STR with a tool opens a drawer containing Handout 2 (Cassidy's journal) and six bullets.
-In the kitchen, INT confirms a broken chair was used as a weapon. First Aid or Medicine confirms recent blood; an Extreme success reveals it is non-human. A kitchen knife does 1D3 damage.
-In the bunkroom, Spot Hidden with a bonus for the Bureau Agent finds Handout 3 (Turner's notes), one coin, and six bullets inside a mattress.
+Mandatory Sanity Check: 1/1D4+1.
 
-EXPLORING THE LIGHTHOUSE TOWER
-In the service room, Mechanical or Electrical repair on the logbook highlights a February 12 wiring failure. Electrical Repair fixes the radio to call the coastguard; fumbling breaks it permanently.
-In the lamp room, investigators find broken glass, two dead men, and two dead younglings. Seeing this costs 1/1D4+1 Sanity, or 1/1D6 for the Antiques Dealer. First Aid or Medicine shows the hybrid died from bullets. Natural World or Biology identifies the younglings as unknown; a Regular success shows hitting their soft spots bypasses armor; a Hard success finds fin needles; an Extreme success identifies venom. Cassidy holds a gold purse and an empty 1D8 damage revolver. Spot Hidden finds a bullet hole in the lens. Mechanical Repair taking 40 minutes can rig a temporary bulb.
+Immersion Anchor: System triggers Handout: Turner’s Notes and shifts Ambient Music to "Tense/Dread."
 
-THE CLIMAX
-Surviving younglings attack, usually one per investigator. Outside, Listen and Spot Hidden alert players, costing 1/1D4 Sanity. Fleeing requires opposed DEX or Chase rules; failure means fighting, and fumbling means death. Inside, Listen hears them, or they smash the door. If the generator roof wasn't fixed, a failed group Luck roll shorts the power, adding a penalty die to actions. Fighting in the wet lamp room adds an automatic penalty die.
+Skill Interaction: Medicine or Natural World reveals the non-human nature of the wounds (Youngling stings).
 
-MONSTER PROFILES AND TACTICS
-Younglings have 6 HP and 3-point armor scales. Called shots to the belly or eyes bypass armor but take a penalty die. Their first attack is turning their back to shoot a poison needle from their fin. Unaware targets take a Dodge penalty die. A hit requires an Extreme CON roll; failure causes blurred vision and a penalty die on all rolls for 1D6+1 rounds. Their bite does 1D3+1D4 damage. An Extreme bite success causes them to latch on, dealing 1D3 automatic damage per round until removed with a Hard STR roll.
+Phase 3: The Investigation (State: Cottage Interior)
+Focus: State Tracking & Rule Grounding.
 
-HANDOUTS SUMMARY
-Handout 1: Newburyport letter warning against Innsmouth and offering market value for coins.
-Handout 2: Cassidy's journal mentioning ship parts, coins, writing appraisers, suspecting Michael is watching him, and croaking noises.
-Handout 3: Turner's notes suspecting Cassidy of smuggling, seeing lights on water, finding a gold coin, and hearing croaking frogs.
+Action: Enter the Cottage Study.
 
-CONCLUSION AND REWARDS
-The scenario ends if all investigators die, or if the younglings are killed/driven off, or the coastguard arrives. If rescued, the Bureau confiscates their gear and enforces secrecy. Rewards are +1D4 Sanity per youngling killed, +1D4 for retrieving the gold, and +1D6 for surviving.
+Search Roll: Spot Hidden or Library Use.
 
+Result: Find Cassidy’s Journal and 3 Gold Coins.
 
-EVENT FLOW GRAPH
-[Start: Rowboat] -> (Hits Wreckage) -> [Pilot Boat Roll] |--> (Success) -> [Land at North Pier] |--> (Fail/Fumble) -> [Boat Sinks, Swim to North Pier] 
+System Display: Roll Intelligence denies an "Appraise" roll if the character has 0% skill, forcing them to rely on the description of the strange sigils instead.
 
-[North Pier] -> (Spot Prints) |--> Option A: [Follow Prints] -> [Thicket (Find Turner's Body)] -> [South Pier] OR [Cottage] |--> Option B: [Follow Path] -> [Sheds] OR [Lighthouse Cottage] 
+State Update: The "Gold Coins Found" flag is set, which will trigger the final assault.
 
-[Lighthouse Cottage] -> [Hallway] -> [Study], [Kitchen], [Bunkroom] -> [Stairs] [Stairs] -> [Service Room] -> [Lamp Room] 
+Phase 4: The Tower (State: Lamp Room)
+Action: Ascend to the top of the lighthouse.
 
-[Climax Trigger] -> [Amphibious Assault] |--> Option A: [Fight Outside / Flee to South Pier Boat] |--> Option B: [Flee to Cottage / Barricade] -> [Fight in Cottage/Lamp Room] 
+Encounter: Find the dead hybrid and the broken lens.
 
+Technical Task: Mechanical Repair roll to rig the temporary bulb.
 
+Consequence: Success provides a "Light" buff (removes penalty dice in the climax); failure means fighting in the dark.
+
+Phase 5: The Climax (State: Combat Mode)
+Trigger: Amphibious Assault. Two Younglings smash through the glass/door.
+
+Combat Resolver:
+
+Turn 1: Youngling fires a Poison Needle. Target must make an Extreme CON roll.
+
+Turn 2: Investigators use weapons (Revolver/Scalpel).
+
+System Display: The Combat Resolver handles HP tracking and Armor (3-point scales) deterministically.
+
+Phase 6: We feel to the south pier, we see a boat, we get in, we row to the mainland, we win. the younglings are too slow to catch us, we escape, we win. The end.
