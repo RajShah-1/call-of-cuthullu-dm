@@ -142,9 +142,10 @@ GAME CONTEXT:
                     nd = {
                         "node_id": n.get("node_id"),
                         "turn_number": n.get("turn_number"),
-                        "state_action_graph_node": n.get("state_action_graph_node"),
                         "players": [],
                     }
+                    # Include each player's minimal info and their per-player node id
+                    player_nodes = {}
                     for p in n.get("players", []):
                         pd = {
                             "name": p.get("name"),
@@ -154,6 +155,10 @@ GAME CONTEXT:
                             "current_action": p.get("current_action"),
                         }
                         nd["players"].append(pd)
+                        # capture the per-player state-action graph node
+                        player_nodes[p.get("name")] = p.get("state_action_graph_node") or p.get("player_location")
+                    if player_nodes:
+                        nd["player_nodes"] = player_nodes
                     dm = n.get("dm_narrative", "")
                     if dm:
                         nd["dm_narrative"] = (dm[:500] + "...") if len(dm) > 500 else dm

@@ -195,13 +195,16 @@ class GamePipeline:
             for e in self.edges_from.get(self.current_node_id or "", [])
         ]
         recent = self.game_state_nodes[-3:]
-        recent_turns = [
-            {
-                "turn_number": n.get("turn_number"),
-                "state_action_graph_node": n.get("state_action_graph_node"),
+        recent_turns = []
+        for n in recent:
+            player_nodes = {
+                p.get("name"): p.get("state_action_graph_node") or p.get("player_location")
+                for p in (n.get("players") or [])
             }
-            for n in recent
-        ]
+            recent_turns.append({
+                "turn_number": n.get("turn_number"),
+                "player_nodes": player_nodes,
+            })
         update = TensionUpdate(
             turn_number=len(self.game_state_nodes),
             node_id=self.current_node_id or "",
@@ -646,6 +649,15 @@ class GamePipeline:
                 "sanity": inv.get_sanity() if hasattr(inv, 'get_sanity') else getattr(inv, 'sanity', ''),
                 "luck": inv.get_luck() if hasattr(inv, 'get_luck') else getattr(inv, 'luck', ''),
                 "player_location": self.current_node_id,  # Each player has their own location
+                # Per-player state-action graph node id. If the investigator object tracks its own node
+                # use that, otherwise default to the pipeline's current node id. This makes the
+                # state node reflect per-player positions rather than a single global node.
+                "state_action_graph_node": (
+                    getattr(inv, 'player_location', None)
+                    or getattr(inv, 'player_node_id', None)
+                    or getattr(inv, 'current_node', None)
+                    or self.current_node_id
+                ),
             }
             # Include assigned role if present
             if hasattr(inv, 'assigned_role') and inv.assigned_role:
@@ -662,7 +674,6 @@ class GamePipeline:
         state_node = {
             "node_id": node_id,
             "turn_number": self.game_state_node_counter,
-            "state_action_graph_node": self.current_node_id,
             "players": players,
             "game_context": {
                 "current_tension": self.current_tension,
