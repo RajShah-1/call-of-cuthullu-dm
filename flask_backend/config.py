@@ -22,6 +22,8 @@ class Config:
     GAME_STATE_DIR = str(Path(__file__).resolve().parent / "game_states")
     # Serve ambient music from the DM project
     MEDIA_DIR = str(CTHULHU_DATA / "ambient_music")
+    # Serve handout/clue images from the DM project
+    IMAGES_DIR = str(CTHULHU_DATA / "images")
 
     CORS_ORIGINS = ["http://localhost:5173", "http://localhost:3000", "http://127.0.0.1:5173"]
 

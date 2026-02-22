@@ -6,10 +6,14 @@ that the Flask routes invoke. No terminal I/O — pure data in/out.
 from __future__ import annotations
 
 import copy
+import dataclasses
 import json
+import logging
 import sys
 from pathlib import Path
 from typing import Any, Dict, List, Optional
+
+logger = logging.getLogger(__name__)
 
 from config import CTHULHU_SRC
 
@@ -63,7 +67,9 @@ def create_game_session(
     )
     mgr = get_session_manager()
     session = mgr.create_session(pipeline)
-    return session.to_summary()
+    out = session.to_summary()
+    logger.info("create_game_session session_id=%s", out.get("session_id"))
+    return out
 
 
 # ── Setup (replaces interactive_initial_setup) ───────────────────────
@@ -105,8 +111,10 @@ def setup_players(
     mgr = get_session_manager()
     session = mgr.get_session(session_id)
     if not session:
+        logger.warning("setup_players session not found session_id=%s", session_id)
         return {"error": "Session not found"}
 
+    logger.info("setup_players session_id=%s players=%d", session_id, len(players))
     pipeline = session.pipeline
 
     # Load opening scene data
@@ -181,6 +189,7 @@ def setup_players(
     session.player_names = [p["name"] for p in player_details]
     session.player_roles = [p["role"] for p in player_details]
 
+    logger.info("setup_players done session_id=%s names=%s", session_id, [p["name"] for p in player_details])
     return {
         "session_id": session_id,
         "players": player_details,
@@ -245,29 +254,33 @@ def validate_action(
     action: str,
 ) -> Dict[str, Any]:
     """
-    Run safety check + roll check on a single player action.
-    Returns validation result matching the frontend's ValidationResult interface.
+    Run safety check only. Returns allowed, modified, or rejected.
+    The UI should then call check_roll with the effective action to see if dice are needed.
     """
+    logger.info("validate_action session_id=%s player_index=%s action_len=%d", session_id, player_index, len(action or ""))
     mgr = get_session_manager()
     session = mgr.get_session(session_id)
     if not session:
+        logger.warning("validate_action session not found session_id=%s", session_id)
         return {"error": "Session not found"}
 
     pipeline = session.pipeline
 
     if player_index < 0 or player_index >= len(pipeline.investigators):
+        logger.warning("validate_action invalid player_index=%s session_id=%s", player_index, session_id)
         return {"error": f"Invalid player_index: {player_index}"}
 
     inv = pipeline.investigators[player_index]
     base_player = investigator_to_dict(inv, roll_information=None)
     previous_game_states = pipeline.game_state_nodes[-5:]
 
-    # Safety check
+    # Safety check only
     allowed, final_action = pipeline._safety_check_action(
         action, base_player, previous_game_states=previous_game_states
     )
 
     if not allowed:
+        logger.info("validate_action safety rejected session_id=%s player_index=%s", session_id, player_index)
         return {
             "status": "rejected",
             "message": "Action rejected",
@@ -276,41 +289,124 @@ def validate_action(
 
     effective_action = final_action if final_action else action.strip()
     was_modified = final_action and final_action != action.strip()
+    status = "modified" if was_modified else "allowed"
+    logger.info("validate_action %s session_id=%s player_index=%s", status, session_id, player_index)
+    return {
+        "status": status,
+        "message": "Action approved." if not was_modified else "Action modified and approved.",
+        "action": effective_action,
+        "modifiedContent": effective_action if was_modified else None,
+    }
 
-    # Roll check
+
+def check_roll(
+    session_id: str,
+    player_index: int,
+    action: str,
+    was_modified: bool = False,
+) -> Dict[str, Any]:
+    """
+    Run roll check only (call after validate_action returns allowed/modified).
+    Returns roll_required (and stores pending_roll), no_roll, or rejected.
+    """
+    logger.info("check_roll session_id=%s player_index=%s", session_id, player_index)
+    mgr = get_session_manager()
+    session = mgr.get_session(session_id)
+    if not session:
+        return {"error": "Session not found"}
+
+    pipeline = session.pipeline
+    if player_index < 0 or player_index >= len(pipeline.investigators):
+        return {"error": f"Invalid player_index: {player_index}"}
+
+    inv = pipeline.investigators[player_index]
+    base_player = investigator_to_dict(inv, roll_information=None)
     context = pipeline._build_controller_context(base_player)
+    effective_action = (action or "").strip()
+
     try:
         roll_decision = pipeline.roll_module.decide(effective_action, context=context)
     except Exception as exc:
+        logger.exception("check_roll failed session_id=%s", session_id)
         return {
             "status": "rejected",
             "message": "Roll check failed",
-            "rejectedReason": f"Roll check error: {exc}. Try another action.",
+            "rejectedReason": str(exc),
         }
 
     if roll_decision.action_denied:
         reason = roll_decision.deny_reason or "That action is denied."
+        logger.info("check_roll denied session_id=%s reason=%s", session_id, reason[:80])
         return {
             "status": "rejected",
             "message": "Action denied by roll check",
             "rejectedReason": reason,
         }
 
-    # Perform roll
+    if not roll_decision.should_roll:
+        logger.info("check_roll no_roll session_id=%s player_index=%s", session_id, player_index)
+        return {
+            "status": "no_roll",
+            "message": "Action approved.",
+            "action": effective_action,
+        }
+
+    session.pending_roll = {
+        "player_index": player_index,
+        "roll_decision": dataclasses.asdict(roll_decision),
+        "effective_action": effective_action,
+        "was_modified": was_modified,
+    }
+    logger.info("check_roll roll_required session_id=%s player_index=%s dice=%s", session_id, player_index, getattr(roll_decision, "dice", "?"))
+    return {
+        "status": "roll_required",
+        "message": "Click Roll dice to resolve this action.",
+        "action": effective_action,
+    }
+
+
+def perform_pending_roll(session_id: str, player_index: int) -> Dict[str, Any]:
+    """
+    Perform the stored pending roll (after user clicks Roll dice in the UI).
+    Returns the same shape as validate_action when status is allowed/modified.
+    """
+    logger.info("perform_pending_roll session_id=%s player_index=%s", session_id, player_index)
+    mgr = get_session_manager()
+    session = mgr.get_session(session_id)
+    if not session:
+        logger.warning("perform_pending_roll session not found session_id=%s", session_id)
+        return {"error": "Session not found"}
+
+    pending = session.pending_roll
+    if not pending or pending.get("player_index") != player_index:
+        logger.warning("perform_pending_roll no pending roll session_id=%s player_index=%s", session_id, player_index)
+        return {"error": "No pending roll for this player"}
+
+    pipeline = session.pipeline
+    inv = pipeline.investigators[player_index]
+    base_player = investigator_to_dict(inv, roll_information=None)
+    context = pipeline._build_controller_context(base_player)
+    roll_decision = RollDecision(**pending["roll_decision"])
     roll_result = perform_roll(roll_decision, user_info=context.character_state)
+
+    effective_action = pending["effective_action"]
+    was_modified = pending.get("was_modified", False)
+    session.pending_roll = None
+
+    rj = roll_result.to_json()
+    logger.info("perform_pending_roll done session_id=%s player_index=%s dice=%s value=%s success=%s",
+                session_id, player_index, rj.get("dice"), rj.get("value"), rj.get("success_level"))
 
     result: Dict[str, Any] = {
         "message": "Action approved",
         "action": effective_action,
-        "roll": roll_result.to_json(),
+        "roll": rj,
     }
-
     if was_modified:
         result["status"] = "modified"
         result["modifiedContent"] = effective_action
     else:
         result["status"] = "allowed"
-
     return result
 
 
@@ -326,14 +422,18 @@ def submit_turn(
     Submit all player actions for one turn and run the DM pipeline.
     Returns the DM output (scenarios, game_state_update, validation).
     """
+    logger.info("submit_turn session_id=%s actions=%d", session_id, len(actions or []))
     mgr = get_session_manager()
     session = mgr.get_session(session_id)
     if not session:
+        logger.warning("submit_turn session not found session_id=%s", session_id)
         return {"error": "Session not found"}
 
     pipeline = session.pipeline
 
     if len(actions) != len(pipeline.investigators):
+        logger.warning("submit_turn action count mismatch session_id=%s expected=%d got=%d",
+                       session_id, len(pipeline.investigators), len(actions))
         return {
             "error": (
                 f"Expected {len(pipeline.investigators)} actions, got {len(actions)}"
@@ -341,6 +441,7 @@ def submit_turn(
         }
 
     with session.lock:
+        logger.info("submit_turn run_turn starting session_id=%s", session_id)
         dm_output = pipeline.run_turn(
             actions_per_player=actions,
             roll_information_per_player=roll_info,
@@ -348,6 +449,8 @@ def submit_turn(
         session.turn_number += 1
         mgr.persist_session(session_id)
 
+    logger.info("submit_turn done session_id=%s turn_number=%s node=%s",
+                session_id, session.turn_number, pipeline.current_node_id)
     return {
         "session_id": session_id,
         "turn_number": session.turn_number,
