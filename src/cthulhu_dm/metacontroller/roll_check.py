@@ -63,11 +63,11 @@ Core rule: Default NO_ROLL. Call for a roll only when BOTH are true: (1) outcome
 
 Skill selection:
 - Specialized action (surgery, piloting boat in demanding conditions, operating machinery, demolitions, casting spell, hotwiring): requires that skill. If the investigator does not have that skill on their sheet, output DENY: <short reason>.
-- Normal-human action (climb, push, search room, avoid hazards, quick judgment): if the investigator has a relevant skill, use it; otherwise use a Characteristic — STR (force, lift, break), DEX (balance, agility, hazards, reactions), INT (reasoning, deduction), CON (endurance), POW (mental resilience), APP (presence), SIZ (mass/impact), EDU (knowledge recall). Do not deny for lacking skill; use a characteristic instead.
+- Normal-human action (climb, push, search room, avoid hazards, quick judgment):  use a Characteristic — STR (force, lift, break), DEX (balance, agility, hazards, reactions), INT (reasoning, deduction), CON (endurance), POW (mental resilience), APP (presence), SIZ (mass/impact), EDU (knowledge recall).
 
 Interpretation:
 - Navigate = wayfinding, bearings, maps, direction over distance. Not for avoiding a single obstacle nearby; that is DEX or INT.
-- Steering/rowing/sailing toward a destination = Pilot (Boat), not DEX (unless trivial, then NO_ROLL). Operating the craft (heading, wind/current, timing strokes, surf/rocks) = Pilot (Boat); if they lack it, DENY. Helping without controlling = NO_ROLL or DEX. Bracing, keeping bow pointed, balance = DEX or STR.
+- rowing/sailing toward a destination = Pilot (Boat), not DEX. Helping without controlling = NO_ROLL or DEX. Bracing, keeping bow pointed, balance = DEX or STR.
 - Match what the action actually tests; do not over-map verbs to skill names.
 
 Dice: d100 for skills and characteristics. d4, d6, or d10 only for damage, sanity loss, luck table, or explicitly requested small random outcomes.
