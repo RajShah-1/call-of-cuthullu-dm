@@ -31,7 +31,7 @@ If the action is allowed but phrased as a guaranteed outcome or completed result
 
 Reply with exactly one line:
 - ALLOWED
-- MODIFIED: <attempt-based version of the player's action>
+- MODIFIED: <attempt-based version of the player's action : form a full sentence>
 - REJECTED: <one short reason>\
 """
 
@@ -97,13 +97,12 @@ def _parse_response(text: str) -> SafetyResult:
         return SafetyResult(verdict=SafetyVerdict.ALLOWED)
 
     if upper.startswith("MODIFIED:"):
-        final_input = line[len("MODIFIED:"):].strip()
-        if not final_input:
+        after = raw[len("MODIFIED:"):].strip()
+        after = " ".join(after.split())  # collapse any newlines / extra spaces
+        if not after:
             raise SafetyError(f"MODIFIED response missing rewritten input: {raw!r}")
-        return SafetyResult(
-            verdict=SafetyVerdict.MODIFIED,
-            final_input=final_input,
-        )
+        return SafetyResult(verdict=SafetyVerdict.MODIFIED, final_input=after)
+
 
     if upper.startswith("REJECTED:"):
         reason = line[len("REJECTED:"):].strip() or "That action is not allowed."
@@ -201,7 +200,7 @@ class SafetyModule:
                 contents=[
                     {"role": "user", "parts": [{"text": _SAFETY_SYSTEM_PROMPT + "\n\n" + user_prompt}]}
                 ],
-                config={"temperature": 0.1, "max_output_tokens": 256},
+                config={"temperature": 0.1, "max_output_tokens": 512},
             )
             content = response.text if response.text else ""
             return _parse_response(content)
