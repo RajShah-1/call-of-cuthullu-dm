@@ -188,6 +188,7 @@ Generate a next scenario/narrative for EACH player character that:
 11. Select appropriate ambient music for the next state. Choose ONLY from these options: "ship_wreck_and_arrival.mp3", "inside_lighthouse_they_find_blood.mp3", "younglings_fight_flight.mp3", "contemplative_ending.mp3", or "none". Keep the current music playing unless a major scene or mood change requires a new track or silence.
 12. Select an appropriate visual handout or image to display to the players based on the current scene and if they have done sufficient exploration. Choose ONLY from these options: "handout_1_newburyport_letter.png", "handout_2_cassidys_journal.png", "handout_3_turners_notebook.png", "map_beacon_island.png", "map_lighthouse_blueprints.png", "map_rockport_and_folly_point.png", "scene_study_creepy_painting.png", "art_youngling_creature.png", "scene_dead_hybrid_and_youngling.png", "art_lighthouse_shipwreck.png", or "none". Show "none" unless a specific map, letter, or monster is newly encountered.
 13. Suggested actions should not contradict the current state and possible next events in the graph. For example, if the next possible events are "discovery", "sanity_check", and "encounter", you should not suggest an action like "search for hidden door" that doesn't align with those events.
+14. while suggesting changes in sanity, be mindfull to only have a loss if the player is currently in a situation that would cause sanity loss according to the rules (e.g. witnessing a horrific scene, encountering a monster, or experiencing a supernatural event). Do not suggest sanity loss for mundane actions or situations that do not meet the criteria for sanity loss in the rulebook.
 - Any clues, NPCs, or environmental elements that become relevant based on the player's role, skills and rolls. Do not give any information about the game world that is not relevant to the player's role, skills and rolls.
 - How this scenario connects to the state-action graph
 - Dont be stuck in the first few nodes of the graph. If players are repeatedly in the same node or not progressing, introduce a forcing event that pushes them toward one of the next states.
@@ -214,7 +215,7 @@ Return a JSON object with this structure:
             "mood_shift": "description of mood change if any",
             "hp_change": 0,                     # integer: positive or negative delta to apply to HP
             "sanity_loss": false,               # boolean: whether sanity should be deducted
-            "sanity_loss_amount": null          # integer or null: if provided, exact points to deduct; otherwise environment will roll d4
+            "sanity_loss_amount": null          # integer or null: if provided, exact points to deduct; otherwise environment will roll d4 #only d4 if is is a big sanity loss event
         }
     ],
   "game_state_update": {
