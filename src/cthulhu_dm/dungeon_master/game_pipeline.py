@@ -258,24 +258,76 @@ class GamePipeline:
             hp_change = int(item.get("hp_change", 0) or 0)
             sanity_change = int(item.get("sanity_change", 0) or 0)
 
+            # HP: clamp between 0 and 15 (reasonable max for Call of Cthulhu)
             try:
                 cur_hp = int(inv.get_hit_points())
             except Exception:
                 cur_hp = 0
-            inv.set_hit_points(str(max(0, cur_hp + hp_change)))
+            max_hp = 15  # Conservative max for CoC investigator
+            new_hp = max(0, min(cur_hp + hp_change, max_hp))
+            inv.set_hit_points(str(new_hp))
 
+            # Sanity: clamp between 0 and 99 (Call of Cthulhu standard)
             try:
                 cur_sanity = int(inv.get_sanity())
             except Exception:
-                cur_sanity = 0
-            inv.set_sanity(str(max(0, cur_sanity + sanity_change)))
+                cur_sanity = 50
+            new_sanity = max(0, min(cur_sanity + sanity_change, 99))
+            inv.set_sanity(str(new_sanity))
 
     def _run_combat_round(self, actions_per_player: List[str]) -> Dict[str, Any]:
+        # Validate combat state
+        if not self.combat_state.active:
+            return {
+                "scenarios": [],
+                "combat_error": "Combat is not active.",
+                "game_state_update": {"suggested_next_state": self.current_node_id},
+                "combat_over": True,
+            }
+        
         if not self.combat_engine:
             return {
                 "scenarios": [],
                 "combat_error": "Combat engine is not initialized.",
                 "game_state_update": {"suggested_next_state": self.current_node_id},
+                "combat_over": True,
+            }
+
+        # Check max rounds to prevent infinite loops
+        MAX_COMBAT_ROUNDS = 20
+        if self.combat_state.round_number >= MAX_COMBAT_ROUNDS:
+            self.combat_state.active = False
+            return {
+                "scenarios": [
+                    {
+                        "player_name": inv.get_name(),
+                        "narrative": "Combat has reached a stalemate. Both sides withdraw.",
+                        "suggested_actions": ["regroup"],
+                        "relevant_clues": [],
+                        "relevant_npcs": [],
+                        "environmental_elements": [],
+                        "graph_connection": "stalemate_exit",
+                        "tension_impact": "medium",
+                        "mood_shift": "tense calm",
+                        "hp_change": 0,
+                        "sanity_loss": False,
+                        "sanity_loss_amount": None,
+                    }
+                    for inv in self.investigators
+                ],
+                "game_state_update": {
+                    "suggested_next_state": self.current_node_id,
+                    "tension_change": "-1",
+                    "mood_change": "wary",
+                    "ambient_music": "none",
+                    "handout_image": "none",
+                },
+                "combat_mode": False,
+                "combat_over": True,
+                "combat_resolution": {
+                    "end_reason": "stalemate",
+                    "round_summary": f"Combat reached stalemate after {self.combat_state.round_number} rounds.",
+                },
             }
 
         players = [investigator_to_dict(inv) for inv in self.investigators]
@@ -290,6 +342,20 @@ class GamePipeline:
         per_player = result.get("per_player") if isinstance(result, dict) else None
         if isinstance(per_player, list):
             self._apply_combat_player_changes(per_player)
+
+        # Check for auto-victory: all enemies dead
+        if self.combat_state.enemy.total_hp <= 0:
+            result["combat_over"] = True
+            result["end_reason"] = "enemies_defeated"
+
+        # Check for auto-defeat: all players incapacitated
+        all_incapacitated = all(
+            int(inv.get_hit_points() or 0) == 0 
+            for inv in self.investigators
+        )
+        if all_incapacitated:
+            result["combat_over"] = True
+            result["end_reason"] = "players_defeated"
 
         combat_over = bool(result.get("combat_over", False)) if isinstance(result, dict) else False
         if combat_over:

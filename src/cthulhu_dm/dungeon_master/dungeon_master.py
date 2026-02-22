@@ -30,7 +30,7 @@ class DungeonMaster:
         self.pdf_path = pdf_path
         self.api_key = self._load_api_key()
         self.client = genai.Client(api_key=self.api_key)
-        self.model_name = "gemini-2.5-flash"
+        self.model_name = "gemini-3-flash-preview"#gemini-3-flash"  # or "gemini-2.5-flash" for faster responses
         self.rulebook_content = self._extract_rulebook_text()
     
     def _load_api_key(self) -> str:

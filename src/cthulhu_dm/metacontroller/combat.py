@@ -153,7 +153,8 @@ class CombatEngine:
             roll_result = perform_roll(decision, user_info=player)
 
             damage = 0
-            if roll_result.success or roll_result.success_level in {"regular", "hard", "extreme", "critical"}:
+            # FIXED: Only apply damage if action was allowed AND roll succeeded
+            if allowed and (roll_result.success or roll_result.success_level in {"regular", "hard", "extreme", "critical"}):
                 if self._action_is_ranged(effective_action):
                     damage = self._roll_damage("1d10", self._rng)
                 else:

@@ -63,3 +63,4 @@ config.yaml
 src/cthulhu_dm/dungeon_master/dm_input.json
 src/cthulhu_dm/dungeon_master/dm_output.json
 /src/cthulhu_dm/dungeon_master/debug_queries
+/tests
