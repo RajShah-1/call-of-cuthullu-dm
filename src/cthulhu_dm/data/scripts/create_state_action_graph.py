@@ -1,23 +1,50 @@
 import json
 import yaml
 from pathlib import Path
-from google import genai
-from google.genai import types
+from langchain_core.messages import HumanMessage, SystemMessage
+from langchain_openai import ChatOpenAI
+import PyPDF2
+
+from cthulhu_dm.llm import get_openrouter_settings
 
 
 def load_api_key(yaml_path: str) -> str:
-    """Load Gemini API key from YAML file."""
-    with open(yaml_path, 'r') as f:
-        config = yaml.safe_load(f)
-    return config['gemini_api_key']
+    """Load OpenRouter API key from YAML file."""
+    with open(yaml_path, 'r', encoding='utf-8') as f:
+        config = yaml.safe_load(f) or {}
+    key = config.get('OPENROUTER_API_KEY') or config.get('openrouter_api_key')
+    if not key:
+        raise ValueError("Missing OPENROUTER_API_KEY (or openrouter_api_key) in config.yaml")
+    return str(key)
+
+
+def _load_rulebook_text(path: str) -> str:
+    source_path = Path(path)
+    if source_path.suffix.lower() == ".pdf":
+        text = []
+        with open(source_path, 'rb') as f:
+            reader = PyPDF2.PdfReader(f)
+            for page in reader.pages:
+                page_text = page.extract_text() or ""
+                if page_text.strip():
+                    text.append(page_text)
+        return "\n\n".join(text)
+    return source_path.read_text(encoding='utf-8')
 
 
 def create_state_action_graph(pdf_path: str, yaml_config: str, output_json: str) -> None:
     """
-    Call Gemini with PDF and generate state-action graph.
+    Call OpenRouter and generate state-action graph.
     """
+    settings = get_openrouter_settings(yaml_config)
     api_key = load_api_key(yaml_config)
-    client = genai.Client(api_key=api_key)
+    llm = ChatOpenAI(
+        api_key=api_key,
+        base_url=settings.base_url,
+        model=settings.model,
+        temperature=0.2,
+        max_tokens=2500,
+    )
 
     prompt = """You are an expert narrative systems analyst.
 
@@ -135,26 +162,21 @@ Output Requirements
 
 21. Output only the graph JSON."""
 
-    # Read PDF as raw bytes (NO base64 needed)
-    pdf_bytes = Path(pdf_path).read_bytes()
-
-    response = client.models.generate_content(
-        model='gemini-3-flash-preview',
-        config=types.GenerateContentConfig(
-            response_mime_type='application/json',
-        ),
-        contents=[
-            types.Part.from_bytes(
-                data=pdf_bytes,
-                mime_type="application/pdf",
-            ),
-            # Add a hint in the prompt to be safe
-            prompt + "\nOutput in raw JSON format.",
-        ],
+    rulebook_text = _load_rulebook_text(pdf_path)
+    response = llm.invoke(
+        [
+            SystemMessage(content="Return valid JSON only. Do not wrap output in markdown fences."),
+            HumanMessage(content=prompt + "\n\nRULEBOOK SCRIPT:\n" + rulebook_text + "\n\nOutput in raw JSON format."),
+        ]
     )
+    response_text = response.content if isinstance(response.content, str) else str(response.content)
+    cleaned_response = response_text.strip()
+    if cleaned_response.startswith("```"):
+        cleaned_response = cleaned_response.removeprefix("```json").removeprefix("```").strip()
+        if cleaned_response.endswith("```"):
+            cleaned_response = cleaned_response[:-3].strip()
 
-    # Now response.text is GUARANTEED to be valid JSON string without backticks
-    graph_data = json.loads(response.text)
+    graph_data = json.loads(cleaned_response)
 
     with open(output_json, 'w') as f:
         json.dump(graph_data, f, indent=2)

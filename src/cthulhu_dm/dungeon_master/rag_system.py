@@ -12,8 +12,9 @@ import yaml
 from pathlib import Path
 from typing import List, Dict, Optional, Any
 import PyPDF2
-from google import genai
-from google.genai import types
+from langchain_openai import OpenAIEmbeddings
+
+from cthulhu_dm.llm import get_openrouter_settings
 
 # Actian VectorAI DB (actiancortex package)
 try:
@@ -44,16 +45,21 @@ class RAGSystem:
         Initialize RAG system.
         
         Args:
-            config_path: Path to config.yaml containing Gemini API key
+            config_path: Path to config.yaml containing OpenRouter API key/model
             pdf_path: Path to input.pdf rulebook
         """
         self.config_path = config_path
         self.pdf_path = pdf_path
-        self.api_key = self._load_api_key()
-        self.client = genai.Client(api_key=self.api_key)
+        self.settings = get_openrouter_settings(self.config_path)
+        self.api_key = self.settings.api_key
+        self.embedding_client = OpenAIEmbeddings(
+            api_key=self.api_key,
+            base_url=self.settings.base_url,
+            model=self.settings.embedding_model,
+        )
         self.vector_db = None
         self.collection_name = "rulebook_chunks"
-        self.embedding_dim = 3072  # gemini-embedding-001
+        self.embedding_dim = 1536
         self._initialize_vector_db()
         self._process_pdf()
     
@@ -63,8 +69,9 @@ class RAGSystem:
             return yaml.safe_load(f) or {}
 
     def _load_api_key(self) -> str:
-        """Load Gemini API key from YAML file."""
-        return self._load_config()['gemini_api_key']
+        """Load OpenRouter API key from YAML file."""
+        config = self._load_config()
+        return str(config.get('OPENROUTER_API_KEY') or config.get('openrouter_api_key') or "")
 
     def _get_actian_config(self) -> Dict[str, Any]:
         """Get Actian VectorAI DB config. Returns empty dict if disabled."""
@@ -157,39 +164,15 @@ class RAGSystem:
         return chunks
     
     def _get_embeddings(self, texts: List[str]) -> List[List[float]]:
-        """Get embeddings from Gemini API."""
-        embeddings = []
-        # Gemini embedding model
-        for text in texts:
-            try:
-                result = self.client.models.embed_texts(
-                    model='gemini-embedding-001',
-                    input=[text]  # must be a list of strings
-                )
-                embedding = result[0]  # get the single embedding
-                # # Handle both single embedding and list of embeddings
-                # if hasattr(result, 'embeddings') and result.embeddings:
-                #     # If result.embeddings is a list, take first element
-                #     embedding = result.embeddings[0] if isinstance(result.embeddings, list) else result.embeddings
-                # elif hasattr(result, 'embedding'):
-                #     embedding = result.embedding
-                # else:
-                #     # Fallback: try to access directly
-                #     embedding = result
-                
-                embeddings.append(embedding if isinstance(embedding, list) else list(embedding))
-            except Exception as e:
-                # Suppress noisy AttributeError coming from older/newer genai client
-                # that lacks `models.embed_texts`. Only print for other errors.
-                err_text = str(e)
-                if isinstance(e, AttributeError) and 'embed_texts' in err_text:
-                    # purposely silent for this known client mismatch
-                    pass
-                else:
-                    print(f"Error getting embedding: {e}")
-                # Return zero vector as fallback using configured embedding dim
-                embeddings.append([0.0] * getattr(self, 'embedding_dim', 3072))
-        return embeddings
+        """Get embeddings from OpenRouter-compatible embeddings API."""
+        try:
+            embeddings = self.embedding_client.embed_documents(texts)
+            if embeddings:
+                self.embedding_dim = len(embeddings[0])
+            return embeddings
+        except Exception as e:
+            print(f"Error getting embeddings: {e}")
+            return [[0.0] * getattr(self, 'embedding_dim', 1536) for _ in texts]
     
     def _process_pdf(self):
         """Process PDF and store embeddings in vector database."""

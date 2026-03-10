@@ -79,8 +79,8 @@ Tabletop communities care deeply about immersion, fairness, and continuity. Most
 
    ```yaml
    # config.yaml (use your own keys)
-   gemini_api_key: YOUR_GEMINI_API_KEY
    openrouter_api_key: YOUR_OPENROUTER_API_KEY
+   openrouter_model: arcee-ai/trinity-large-preview:free
    DEEPGRAM_API_KEY: YOUR_DEEPGRAM_API_KEY
 
    # Optional: Actian VectorAI DB
@@ -93,8 +93,8 @@ Tabletop communities care deeply about immersion, fairness, and continuity. Most
      auto_open_assets: false
    ```
 
-   - **GEMINI_API_KEY** — Used by the meta-controller safety module (e.g. Gemini via env or config).  
-   - **OPENROUTER_API_KEY** — Used for roll-check and other LLM calls.  
+   - **OPENROUTER_API_KEY** — Used for DM, safety, roll-check, combat, tension, and graph generation LLM calls.  
+   - **openrouter_model** — Model ID to run through OpenRouter (default: `arcee-ai/trinity-large-preview:free`).  
    - **DEEPGRAM_API_KEY** — Required for TTS (narration and cached narrative audio). Without it, TTS endpoints will skip generation or fail.
 
    You can also set `SECRET_KEY` via the `SECRET_KEY` environment variable for Flask.
@@ -202,7 +202,7 @@ assert result.allowed
 
 - **Python 3.10+**, **Poetry**
 - **Flask**, **flask-cors**
-- **google-genai**, **langchain**, **openrouter**
+- **langchain-openai**, **langchain-core**, **openrouter**
 - **Deepgram**, **edge-tts**
 - **PyYAML**, **NetworkX**, **PyPDF2**
 

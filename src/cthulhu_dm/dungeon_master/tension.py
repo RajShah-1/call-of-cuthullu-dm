@@ -10,12 +10,14 @@ import queue
 import re
 import threading
 import time
-import yaml
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Optional
 
-from google import genai
+from langchain_core.messages import HumanMessage
+from langchain_openai import ChatOpenAI
+
+from cthulhu_dm.llm import get_openrouter_settings
 
 
 # ---- Public payload ----
@@ -99,39 +101,26 @@ def _parse_one_liner(raw: str) -> tuple[str, str]:
     return label, f"{label}: {directive}"
 
 
-# ---- Gemini LLM ----
-
-_MODEL = "gemini-2.5-flash"
+# ---- OpenRouter LLM ----
 
 
-class GeminiTensionLLM:
-    """Calls Gemini for one short directive. No fallback model."""
+class OpenRouterTensionLLM:
+    """Calls OpenRouter for one short directive. No fallback model."""
 
     def __init__(self, config_path: str) -> None:
-        self._api_key = self._load_api_key(config_path)
-        self._client = genai.Client(api_key=self._api_key)
-
-    def _load_api_key(self, config_path: str) -> str:
-        path = Path(config_path)
-        if not path.exists():
-            raise FileNotFoundError(
-                f"Config not found: {config_path}. Set gemini_api_key for tension director."
-            )
-        with open(path, "r", encoding="utf-8") as f:
-            config = yaml.safe_load(f)
-        key = (config or {}).get("gemini_api_key") or ""
-        if not key:
-            raise ValueError(
-                "No gemini_api_key in config. Set gemini_api_key in config.yaml for tension director."
-            )
-        return key
+        settings = get_openrouter_settings(config_path)
+        self._llm = ChatOpenAI(
+            api_key=settings.api_key,
+            base_url=settings.base_url,
+            model=settings.model,
+            temperature=0.2,
+            max_tokens=128,
+        )
 
     def generate(self, text: str) -> str:
-        response = self._client.models.generate_content(
-            model=_MODEL,
-            contents=[text],
-        )
-        return (response.text or "").strip()
+        response = self._llm.invoke([HumanMessage(content=text)])
+        content = response.content if isinstance(response.content, str) else str(response.content)
+        return content.strip()
 
 
 # ---- Runtime ----
@@ -142,7 +131,7 @@ class TensionRuntime:
     Background thread calls LLM and writes one JSON snapshot atomically.
     """
 
-    def __init__(self, out_path: str | Path, llm: GeminiTensionLLM) -> None:
+    def __init__(self, out_path: str | Path, llm: OpenRouterTensionLLM) -> None:
         self.out_path = Path(out_path)
         self.llm = llm
 
@@ -210,3 +199,7 @@ class TensionRuntime:
                 f"Tension director updated (turn={u.turn_number}, node={u.node_id!r}, label={label}): "
                 f"{feedback or '(empty)'}"
             )
+
+
+# Backward compatibility for callers not yet migrated.
+GeminiTensionLLM = OpenRouterTensionLLM

@@ -1,19 +1,16 @@
 """
-LLM-based Dungeon Master using Gemini AI.
+LLM-based Dungeon Master using OpenRouter.
 Generates scenarios for players based on game state and full rulebook context.
 """
 import json
-import time
-import yaml
 import unicodedata
-from datetime import datetime, timezone
 from typing import Dict, List, Optional
 from pathlib import Path
-from google import genai
-from google.genai import types
+from langchain_core.messages import HumanMessage, SystemMessage
+from langchain_openai import ChatOpenAI
 import PyPDF2
 
-_CACHE_REF_FILENAME = "cache_ref.txt"
+from cthulhu_dm.llm import get_openrouter_settings
 
 
 class DungeonMaster:
@@ -27,24 +24,24 @@ class DungeonMaster:
         Initialize Dungeon Master.
         
         Args:
-            config_path: Path to config.yaml containing Gemini API key
+            config_path: Path to config.yaml containing OpenRouter API key/model
             pdf_path: Path to input.pdf rulebook
         """
         self.config_path = config_path
         self.pdf_path = pdf_path
-        self.api_key = self._load_api_key()
-        self.client = genai.Client(api_key=self.api_key)
-        self.model_name = "gemini-3-flash-preview"#gemini-3-flash"  # or "gemini-2.5-flash" for faster responses
+        settings = get_openrouter_settings(self.config_path)
+        self.api_key = settings.api_key
+        self.model_name = settings.model
+        self.llm = ChatOpenAI(
+            api_key=self.api_key,
+            base_url=settings.base_url,
+            model=self.model_name,
+            temperature=0.7,
+            max_tokens=2200,
+        )
         self.rulebook_content = self._extract_rulebook_text()
         self._rulebook_cache = None
-        self._cache_expiry = 0.0
         self._init_rulebook_cache()
-    
-    def _load_api_key(self) -> str:
-        """Load Gemini API key from YAML file."""
-        with open(self.config_path, 'r') as f:
-            config = yaml.safe_load(f)
-        return config['gemini_api_key']
 
     def _extract_rulebook_text(self) -> str:
         """Extract full rulebook text from Input.txt (preferred) or PDF fallback."""
@@ -67,69 +64,9 @@ class DungeonMaster:
         except Exception:
             return ""
 
-    def _cache_ref_path(self) -> Path:
-        """Path to persisted cache reference file (survives restarts)."""
-        return Path(__file__).resolve().parent / _CACHE_REF_FILENAME
-
     def _init_rulebook_cache(self) -> None:
-        """Upload rulebook to Gemini context cache once; reuse handle from file if still valid."""
-        if not self.rulebook_content or not self.rulebook_content.strip():
-            return
-        cache_ref = self._cache_ref_path()
-        try:
-            # Try to reuse cached content from previous run
-            if cache_ref.exists():
-                name = cache_ref.read_text(encoding="utf-8").strip()
-                if name:
-                    try:
-                        cache = self.client.caches.get(name=name)
-                        if not cache.expire_time or cache.model != self.model_name:
-                            raise ValueError("cache expired or wrong model")
-                        exp = (
-                            cache.expire_time
-                            if cache.expire_time.tzinfo
-                            else cache.expire_time.replace(tzinfo=timezone.utc)
-                        )
-                        if exp <= datetime.now(timezone.utc):
-                            raise ValueError("cache already expired")
-                        self._rulebook_cache = cache
-                        self._cache_expiry = float("inf")  # never proactively refresh
-                        print(f"Rulebook cache reused: {cache.name}")
-                        return
-                    except Exception:
-                        pass
-            # Create new cache and persist name
-            cache = self.client.caches.create(
-                model=self.model_name,
-                config=types.CreateCachedContentConfig(
-                    contents=[
-                        types.Content(
-                            role="user",
-                            parts=[
-                                types.Part(
-                                    text=(
-                                        "COMPLETE RULEBOOK CONTEXT:\n"
-                                        + self.rulebook_content
-                                        + "\n\nUse this rulebook to inform all scenario generation."
-                                    )
-                                )
-                            ],
-                        )
-                    ],
-                    ttl="31536000s",  # 1 year (API does not support infinite TTL)
-                    display_name="rulebook",
-                ),
-            )
-            self._rulebook_cache = cache
-            self._cache_expiry = float("inf")  # never proactively refresh
-            try:
-                cache_ref.write_text(cache.name, encoding="utf-8")
-            except Exception:
-                pass
-            print(f"Rulebook cached: {cache.name}")
-        except Exception as e:
-            print(f"Context caching unavailable, falling back to inline: {e}")
-            self._rulebook_cache = None
+        """No-op for OpenRouter: keep rulebook inline in prompts."""
+        self._rulebook_cache = None
 
     def _ensure_cache_valid(self) -> None:
         """No-op: cache is created with long TTL and never refreshed."""
@@ -364,59 +301,29 @@ Launch a combat scenario with a youngling as soon as all players are on the isla
         base_prompt = self._build_prompt(game_data)
         unicode_instruction = "\n\nDo not use special Unicode characters like em dashes, en dashes, curly quotes, or ligatures. Use only standard ASCII characters."
 
-        if self._rulebook_cache:
-            print('Using cache for the rulebook')
-            dynamic_prompt = base_prompt + unicode_instruction
-            full_prompt_for_debug = dynamic_prompt
-            try:
-                response = self.client.models.generate_content(
-                    model=self.model_name,
-                    config=types.GenerateContentConfig(
-                        response_mime_type='application/json',
-                        temperature=0.7,
-                        top_p=0.9,
-                        cached_content=self._rulebook_cache.name,
-                    ),
-                    contents=[dynamic_prompt],
-                )
-            except Exception as e:
-                print(f"Cache use failed, falling back to inline rulebook: {e}")
-                self._rulebook_cache = None
-                full_prompt_for_debug = (
-                    f"{base_prompt}\n\nCOMPLETE RULEBOOK CONTEXT:\n"
-                    f"{self.rulebook_content}\n\n"
-                    "Please ensure your generated scenarios comply with this complete rulebook context."
-                    + unicode_instruction
-                )
-                response = self.client.models.generate_content(
-                    model=self.model_name,
-                    config=types.GenerateContentConfig(
-                        response_mime_type='application/json',
-                        temperature=0.7,
-                        top_p=0.9,
-                    ),
-                    contents=[full_prompt_for_debug],
-                )
-        else:
-            print('Fallingback to full rulebook prompt')
-            if self.rulebook_content:
-                full_prompt_for_debug = (
-                    f"{base_prompt}\n\nCOMPLETE RULEBOOK CONTEXT:\n"
-                    f"{self.rulebook_content}\n\n"
-                    "Please ensure your generated scenarios comply with this complete rulebook context."
-                    + unicode_instruction
-                )
-            else:
-                full_prompt_for_debug = base_prompt + unicode_instruction
-            response = self.client.models.generate_content(
-                model=self.model_name,
-                config=types.GenerateContentConfig(
-                    response_mime_type='application/json',
-                    temperature=0.7,
-                    top_p=0.9,
-                ),
-                contents=[full_prompt_for_debug],
+        print('Using OpenRouter with inline rulebook prompt')
+        if self.rulebook_content:
+            full_prompt_for_debug = (
+                f"{base_prompt}\n\nCOMPLETE RULEBOOK CONTEXT:\n"
+                f"{self.rulebook_content}\n\n"
+                "Please ensure your generated scenarios comply with this complete rulebook context."
+                + unicode_instruction
             )
+        else:
+            full_prompt_for_debug = base_prompt + unicode_instruction
+
+        response = self.llm.invoke(
+            [
+                SystemMessage(content="Return valid JSON only. Do not use markdown code fences."),
+                HumanMessage(content=full_prompt_for_debug),
+            ]
+        )
+        response_text = response.content if isinstance(response.content, str) else str(response.content)
+        cleaned_response_text = response_text.strip()
+        if cleaned_response_text.startswith("```"):
+            cleaned_response_text = cleaned_response_text.removeprefix("```json").removeprefix("```").strip()
+            if cleaned_response_text.endswith("```"):
+                cleaned_response_text = cleaned_response_text[:-3].strip()
 
         # Save full prompt for debugging
         try:
@@ -426,7 +333,7 @@ Launch a combat scenario with a youngling as soon as all players are on the isla
             prompt_path.write_text(full_prompt_for_debug, encoding="utf-8")
             
             # Parse response
-            scenarios_data = json.loads(response.text)
+            scenarios_data = json.loads(cleaned_response_text)
 
             # Helper: decode escaped unicode sequences if present (e.g. "\\u2019")
             def _decode_escaped_unicode(s: str) -> str:
@@ -472,10 +379,10 @@ Launch a combat scenario with a youngling as soon as all players are on the isla
             
         except json.JSONDecodeError as e:
             print(f"Error parsing JSON response: {e}")
-            print(f"Response text: {response.text[:500]}")
+            print(f"Response text: {cleaned_response_text[:500]}")
             return {
                 "error": "Failed to parse LLM response",
-                "raw_response": response.text[:500] if 'response' in locals() else "No response"
+                "raw_response": cleaned_response_text[:500] if 'response' in locals() else "No response"
             }
         except Exception as e:
             print(f"Error generating scenarios: {e}")

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import re
-import yaml
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -11,27 +10,11 @@ from typing import TYPE_CHECKING, Any
 from langchain_core.messages import HumanMessage, SystemMessage
 from langchain_openai import ChatOpenAI
 
+from cthulhu_dm.llm import get_openrouter_settings
 from cthulhu_dm.metacontroller.state_space import StateSpaceChecker
 
 if TYPE_CHECKING:
     from cthulhu_dm.metacontroller.base import ControllerContext
-
-_MODEL = "arcee-ai/trinity-large-preview:free"
-
-
-def _get_openrouter_api_key(config_path: str | Path | None = None) -> str:
-    """Load OpenRouter API key from config.yaml."""
-    path = Path(config_path) if config_path else Path(__file__).resolve().parent.parent.parent.parent / "config.yaml"
-    if path.exists():
-        with open(path, encoding="utf-8") as f:
-            config = yaml.safe_load(f) or {}
-        key = config.get("OPENROUTER_API_KEY") or config.get("openrouter_api_key")
-        if key:
-            return key
-    raise RollError(
-        "No OpenRouter API key found. Set OPENROUTER_API_KEY (or openrouter_api_key) in config.yaml."
-    )
-
 
 def _default_graph_path() -> Path:
     return Path(__file__).resolve().parent.parent / "data" / "state_action_graph.json"
@@ -154,11 +137,12 @@ class RollModule:
         user_info: dict[str, Any] | str | Path | None = None,
         state_action_graph: dict[str, Any] | str | Path | None = None,
     ) -> None:
-        self._api_key = api_key or _get_openrouter_api_key(config_path)
+        settings = get_openrouter_settings(config_path)
+        self._api_key = api_key or settings.api_key
         self._llm = ChatOpenAI(
             api_key=self._api_key,
-            base_url="https://openrouter.ai/api/v1",
-            model=_MODEL,
+            base_url=settings.base_url,
+            model=settings.model,
             temperature=0.1,
             max_tokens=128,
         )

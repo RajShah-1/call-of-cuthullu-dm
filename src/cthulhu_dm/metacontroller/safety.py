@@ -9,12 +9,13 @@ from enum import Enum
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from google import genai
+from langchain_core.messages import HumanMessage, SystemMessage
+from langchain_openai import ChatOpenAI
+
+from cthulhu_dm.llm import get_openrouter_settings
 
 if TYPE_CHECKING:
     from cthulhu_dm.metacontroller.base import ControllerContext
-
-_MODEL = "gemini-2.5-flash"
 
 _SAFETY_SYSTEM_PROMPT = """\
 You validate player actions for a Call of Cthulhu-style RPG.
@@ -67,19 +68,19 @@ def _default_config_path() -> Path:
     return Path(__file__).resolve().parent.parent.parent.parent / "config.yaml"
 
 
-def _get_gemini_api_key(config_path: str | Path | None = None) -> str:
-    """Load Gemini API key from config.yaml, with fallback to env."""
+def _get_openrouter_api_key(config_path: str | Path | None = None) -> str:
+    """Load OpenRouter API key from config.yaml, with fallback to env."""
     path = Path(config_path) if config_path else _default_config_path()
     if path.exists():
         with open(path, encoding="utf-8") as f:
             config = yaml.safe_load(f) or {}
-        key = config.get("gemini_api_key")
+        key = config.get("OPENROUTER_API_KEY") or config.get("openrouter_api_key")
         if key:
             return key
-    key = os.environ.get("GEMINI_API_KEY")
+    key = os.environ.get("OPENROUTER_API_KEY")
     if not key:
         raise SafetyError(
-            "No Gemini API key found. Set gemini_api_key in config.yaml or GEMINI_API_KEY in env."
+            "No OpenRouter API key found. Set OPENROUTER_API_KEY (or openrouter_api_key) in config.yaml or OPENROUTER_API_KEY in env."
         )
     return key
 
@@ -161,8 +162,15 @@ class SafetyModule:
         *,
         config_path: str | Path | None = None,
     ) -> None:
-        self._api_key = api_key or _get_gemini_api_key(config_path)
-        self._client = genai.Client(api_key=self._api_key)
+        settings = get_openrouter_settings(config_path)
+        self._api_key = api_key or _get_openrouter_api_key(config_path) or settings.api_key
+        self._llm = ChatOpenAI(
+            api_key=self._api_key,
+            base_url=settings.base_url,
+            model=settings.model,
+            temperature=0.1,
+            max_tokens=256,
+        )
 
     def check(
         self,
@@ -195,14 +203,13 @@ class SafetyModule:
                     parts.append("DM suggested actions for this player (allow if the player's action matches or is consistent with these):\n" + actions_text)
         user_prompt = "\n\n".join(parts)
         try:
-            response = self._client.models.generate_content(
-                model=_MODEL,
-                contents=[
-                    {"role": "user", "parts": [{"text": _SAFETY_SYSTEM_PROMPT + "\n\n" + user_prompt}]}
-                ],
-                config={"temperature": 0.1, "max_output_tokens": 512},
+            response = self._llm.invoke(
+                [
+                    SystemMessage(content=_SAFETY_SYSTEM_PROMPT),
+                    HumanMessage(content=user_prompt),
+                ]
             )
-            content = response.text if response.text else ""
+            content = response.content if isinstance(response.content, str) else str(response.content)
             return _parse_response(content)
         except Exception as e:
-            raise SafetyError(f"Gemini API error: {e}")
+            raise SafetyError(f"OpenRouter API error: {e}")

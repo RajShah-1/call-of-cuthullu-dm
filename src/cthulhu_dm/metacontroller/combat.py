@@ -8,9 +8,10 @@ from pathlib import Path
 from typing import Any
 
 import yaml
-from google import genai
-from google.genai import types
+from langchain_core.messages import HumanMessage
+from langchain_openai import ChatOpenAI
 
+from cthulhu_dm.llm import get_openrouter_settings
 from cthulhu_dm.metacontroller.base import ControllerContext
 from cthulhu_dm.metacontroller.roll import perform_roll
 from cthulhu_dm.metacontroller.roll_check import RollModule
@@ -94,24 +95,38 @@ class CombatRuntimeState:
 
 
 class CombatEngine:
-    """Special combat mode resolver driven by Gemini 2.5 Flash with deterministic safety rails."""
+    """Special combat mode resolver driven by OpenRouter with deterministic safety rails."""
 
     def __init__(self, config_path: str, state_action_graph: dict[str, Any] | None = None) -> None:
         self.config_path = config_path
-        self._api_key = self._load_gemini_api_key(config_path)
-        self._client = genai.Client(api_key=self._api_key)
-        self._model = "gemini-2.5-flash"
+        self._api_key = self._load_openrouter_api_key(config_path)
+        settings = get_openrouter_settings(config_path)
+        self._llm = ChatOpenAI(
+            api_key=self._api_key,
+            base_url=settings.base_url,
+            model=settings.model,
+            temperature=0.3,
+            max_tokens=1400,
+        )
         self._roll_module = RollModule(config_path=config_path, state_action_graph=state_action_graph)
         self._rng = random.SystemRandom()
 
     @staticmethod
-    def _load_gemini_api_key(config_path: str | Path) -> str:
+    def _load_openrouter_api_key(config_path: str | Path) -> str:
         with open(config_path, "r", encoding="utf-8") as f:
             config = yaml.safe_load(f) or {}
-        key = config.get("gemini_api_key")
+        key = config.get("OPENROUTER_API_KEY") or config.get("openrouter_api_key")
         if not key:
-            raise ValueError("Missing gemini_api_key in config.yaml")
+            raise ValueError("Missing OPENROUTER_API_KEY (or openrouter_api_key) in config.yaml")
         return str(key)
+
+    @staticmethod
+    def _extract_json_text(raw: str) -> str:
+        txt = (raw or "").strip()
+        if txt.startswith("```"):
+            txt = re.sub(r"^```(?:json)?\s*", "", txt)
+            txt = re.sub(r"\s*```$", "", txt)
+        return txt.strip()
 
     @staticmethod
     def _roll_damage(expr: str, rng: random.Random) -> int:
@@ -259,16 +274,9 @@ class CombatEngine:
         prompt = self._build_combat_prompt(llm_payload)
 
         try:
-            resp = self._client.models.generate_content(
-                model=self._model,
-                config=types.GenerateContentConfig(
-                    response_mime_type="application/json",
-                    temperature=0.3,
-                    top_p=0.9,
-                ),
-                contents=[prompt],
-            )
-            model_result = json.loads(resp.text)
+            resp = self._llm.invoke([HumanMessage(content=prompt)])
+            content = resp.content if isinstance(resp.content, str) else str(resp.content)
+            model_result = json.loads(self._extract_json_text(content))
         except Exception:
             model_result = {
                 "combat_over": state.enemy.total_hp <= 0,

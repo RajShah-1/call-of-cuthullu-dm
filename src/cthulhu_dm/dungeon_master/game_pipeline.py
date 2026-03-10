@@ -28,7 +28,7 @@ from cthulhu_dm.metacontroller.roll_check import RollDecision, RollModule
 from cthulhu_dm.metacontroller import ControllerContext, MetaController, SafetyError, SafetyModule
 from cthulhu_dm.dungeon_master.dungeon_master import DungeonMaster
 from cthulhu_dm.dungeon_master import validator as dm_validator
-from cthulhu_dm.dungeon_master.tension import GeminiTensionLLM, TensionRuntime, TensionUpdate
+from cthulhu_dm.dungeon_master.tension import OpenRouterTensionLLM, TensionRuntime, TensionUpdate
 from cthulhu_dm.voice_input import collect_single_player_action
 from cthulhu_dm.narration import speak_dm_output
 
@@ -71,7 +71,7 @@ class GamePipeline:
         Initialize the pipeline.
 
         Args:
-            config_path: Path to config.yaml (Gemini API key)
+            config_path: Path to config.yaml (OpenRouter API key/model)
             pdf_path: Path to rulebook source file (Input.txt or input.pdf)
             graph_path: Path to state_action_graph.json
             character_path: Override for initial_character_states.json (uses InvestigatorFactory default if None)
@@ -221,7 +221,7 @@ class GamePipeline:
         )
 
     def _init_combat_engine(self) -> None:
-        """Initialize combat mode engine (Gemini 2.5 Flash + roll checks)."""
+        """Initialize combat mode engine (OpenRouter + roll checks)."""
         self.combat_engine = CombatEngine(
             config_path=self.config_path,
             state_action_graph=self.graph,
@@ -233,7 +233,7 @@ class GamePipeline:
             self.tension_runtime = None
             return
         tension_path = Path(__file__).resolve().parent / "tension.json"
-        llm = GeminiTensionLLM(config_path=self.config_path)
+        llm = OpenRouterTensionLLM(config_path=self.config_path)
         self.tension_runtime = TensionRuntime(str(tension_path), llm)
         self.tension_runtime.start()
 
